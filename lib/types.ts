@@ -1,7 +1,7 @@
 import type { Timestamp } from 'firebase/firestore';
 
 export type VisualType = 'post' | 'story';
-export type AspectRatioType = '4:5' | '1:1' | '9:16';
+export type AspectRatioType = '3:4' | '4:5' | '1:1' | '9:16';
 export type ApprovalStatus = 'draft' | 'pending' | 'approved' | 'changes_requested';
 export type MediaSourceType = 'firestore' | 'url' | 'asset';
 export type ViewMode = 'grid' | 'feed' | 'stories' | 'calendar';

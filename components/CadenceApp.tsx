@@ -77,7 +77,7 @@ export function CadenceApp() {
   const [visualsLoading, setVisualsLoading] = useState(false);
 
   const [viewMode, setViewMode] = useState<ViewMode>('grid');
-  const [gridRatio, setGridRatio] = useState<'4:5' | '1:1'>('4:5');
+  const [gridRatio, setGridRatio] = useState<'3:4' | '1:1'>('3:4');
   const [statusFilter, setStatusFilter] = useState<'all' | ApprovalStatus>('all');
   const [searchQuery, setSearchQuery] = useState('');
 
@@ -567,7 +567,7 @@ export function CadenceApp() {
               </div>
               <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-3">
                 {Array.from({ length: 6 }).map((_, i) => (
-                  <div key={i} className="aspect-[4/5] animate-pulse rounded bg-zinc-900" />
+                  <div key={i} className="aspect-[3/4] animate-pulse rounded bg-zinc-900" />
                 ))}
               </div>
             </div>
@@ -581,7 +581,7 @@ export function CadenceApp() {
             >
               <div className="mx-auto mb-5 grid w-48 grid-cols-3 gap-1.5">
                 {['/images/sample_post_perfume.jpg', '/images/sample_post_botanical.jpg', '/images/sample_post_atelier.jpg'].map((src) => (
-                  <div key={src} className="aspect-[4/5] overflow-hidden rounded bg-zinc-900 opacity-85">
+                  <div key={src} className="aspect-[3/4] overflow-hidden rounded bg-zinc-900 opacity-85">
                     <img src={src} alt="" referrerPolicy="no-referrer" className="h-full w-full object-cover" />
                   </div>
                 ))}
@@ -854,7 +854,7 @@ export function CadenceApp() {
 
                     {viewMode === 'grid' && (
                       <div className="hidden items-center gap-0.5 rounded-md border border-zinc-800/80 bg-[#121216] p-0.5 sm:flex">
-                        {(['4:5', '1:1'] as const).map((ratio) => (
+                        {(['3:4', '1:1'] as const).map((ratio) => (
                           <button
                             key={ratio}
                             type="button"
@@ -891,7 +891,7 @@ export function CadenceApp() {
                     {Array.from({ length: 6 }).map((_, i) => (
                       <div
                         key={i}
-                        className={`${gridRatio === '1:1' ? 'aspect-square' : 'aspect-[4/5]'} animate-pulse rounded bg-zinc-900`}
+                        className={`${gridRatio === '1:1' ? 'aspect-square' : 'aspect-[3/4]'} animate-pulse rounded bg-zinc-900`}
                       />
                     ))}
                   </div>
@@ -1058,7 +1058,7 @@ export function CadenceApp() {
                             type="button"
                             onClick={() => setSelectedVisualId(post.id)}
                             className={`block w-full overflow-hidden bg-zinc-950 ${
-                              post.aspectRatio === '1:1' ? 'aspect-square' : 'aspect-[4/5]'
+                              post.aspectRatio === '1:1' ? 'aspect-square' : 'aspect-[3/4]'
                             }`}
                           >
                             <MediaImage
@@ -1188,7 +1188,7 @@ export function CadenceApp() {
                           animate={{ opacity: 1 }}
                           transition={{ duration: 0.22 }}
                           className={`group relative overflow-hidden bg-zinc-950 ${
-                            gridRatio === '1:1' ? 'aspect-square' : 'aspect-[4/5]'
+                            gridRatio === '1:1' ? 'aspect-square' : 'aspect-[3/4]'
                           }`}
                         >
                           <button

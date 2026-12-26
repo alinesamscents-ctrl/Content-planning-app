@@ -142,7 +142,7 @@
         },
         "aspectRatio": {
           "type": "string",
-          "enum": ["4:5", "1:1", "9:16"],
+          "enum": ["3:4", "4:5", "1:1", "9:16"],
           "description": "Target aspect ratio frame for preview rendering."
         },
         "status": {

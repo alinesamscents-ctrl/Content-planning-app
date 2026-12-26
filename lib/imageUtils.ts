@@ -40,7 +40,7 @@ export async function compressImageForFirestore(
   const img = await loadImage(rawDataUrl);
 
   const maxWidth = kind === 'story' ? 900 : 1080;
-  const maxHeight = kind === 'story' ? 1600 : 1350;
+  const maxHeight = kind === 'story' ? 1600 : 1440;
 
   let targetW = img.naturalWidth || img.width;
   let targetH = img.naturalHeight || img.height;

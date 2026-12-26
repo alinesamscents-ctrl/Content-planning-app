@@ -503,7 +503,7 @@ export async function seedSampleBrand(uid: string): Promise<string> {
   }> = [
     {
       type: 'post',
-      aspectRatio: '4:5',
+      aspectRatio: '3:4',
       title: 'Amber Flacon Hero',
       caption:
         'No. 04 Basalt Amber settles softly into smoked cedar, dry resin, and warm skin. Crafted to linger from dusk until morning.',
@@ -517,7 +517,7 @@ export async function seedSampleBrand(uid: string): Promise<string> {
     },
     {
       type: 'post',
-      aspectRatio: '4:5',
+      aspectRatio: '3:4',
       title: 'Raw Ingredients Flatlay',
       caption:
         'Sourced whole: charred cedarwood chips, wild vetiver root, and cold-pressed botanical oils before sixty days of maceration.',
@@ -531,7 +531,7 @@ export async function seedSampleBrand(uid: string): Promise<string> {
     },
     {
       type: 'post',
-      aspectRatio: '4:5',
+      aspectRatio: '3:4',
       title: 'Flagship Counter Reveal',
       caption:
         'Smoked oak, brushed bronze, and unhurried scent consultations. Our winter salon opens Friday by private appointment.',
@@ -545,7 +545,7 @@ export async function seedSampleBrand(uid: string): Promise<string> {
     },
     {
       type: 'post',
-      aspectRatio: '4:5',
+      aspectRatio: '3:4',
       title: 'Obsidian Candle Evening',
       caption:
         'Notes of black fig, dry incense, and warm beeswax. Poured in matte stoneware designed to outlast the final burn.',

@@ -165,7 +165,7 @@ function VisualDetailBody({
               ? 'aspect-[9/16] max-h-[72vh] max-w-[340px]'
               : visual.aspectRatio === '1:1'
                 ? 'aspect-square max-h-[72vh]'
-                : 'aspect-[4/5] max-h-[72vh]'
+                : 'aspect-[3/4] max-h-[72vh]'
           }`}
         >
           <MediaImage
@@ -352,7 +352,7 @@ function VisualDetailBody({
                     onChange={(e) => {
                       const next = e.target.value as VisualType;
                       setType(next);
-                      setAspectRatio(next === 'story' ? '9:16' : '4:5');
+                      setAspectRatio(next === 'story' ? '9:16' : '3:4');
                     }}
                     className="h-9 w-full rounded-lg border border-zinc-800 bg-[#0B0B0F] px-2.5 text-xs text-zinc-100 focus:border-zinc-500 focus:outline-none"
                   >

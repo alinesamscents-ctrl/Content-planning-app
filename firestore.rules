@@ -176,7 +176,7 @@ service cloud.firestore {
         isValidString(data.hashtags, 0, 500) &&
         isValidDateString(data.postingDate) &&
         isValidTimeString(data.postingTime) &&
-        data.aspectRatio in ['4:5', '1:1', '9:16'] &&
+        data.aspectRatio in ['3:4', '4:5', '1:1', '9:16'] &&
         data.status in ['draft', 'pending', 'approved', 'changes_requested'] &&
         data.mediaSource in ['firestore', 'url', 'asset'] &&
         isValidString(data.mediaId, 0, 128) &&

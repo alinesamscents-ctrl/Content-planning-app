@@ -1,9 +1,10 @@
 'use client';
 
-import React from 'react';
+import React, { useState } from 'react';
 import { motion } from 'motion/react';
-import { ArrowRight, CheckCircle2, Clock } from 'lucide-react';
+import { ArrowRight, CheckCircle2, Clock, Copy, Check, ExternalLink } from 'lucide-react';
 import { useFirebaseAuth } from './FirebaseProvider';
+import { FIREBASE_AUTH_SETTINGS_URL } from '@/lib/firebase';
 
 const SHOWCASE_POSTS = [
   {
@@ -33,7 +34,19 @@ const SHOWCASE_POSTS = [
 ];
 
 export function AuthLanding() {
-  const { signIn, signingIn, authError } = useFirebaseAuth();
+  const { signIn, signingIn, authError, unauthorizedHost } = useFirebaseAuth();
+  const [copiedHost, setCopiedHost] = useState(false);
+
+  const copyHost = async () => {
+    if (!unauthorizedHost) return;
+    try {
+      await navigator.clipboard.writeText(unauthorizedHost);
+      setCopiedHost(true);
+      setTimeout(() => setCopiedHost(false), 1800);
+    } catch {
+      // clipboard blocked
+    }
+  };
 
   return (
     <div className="min-h-screen bg-[#09090B] text-zinc-100">
@@ -83,9 +96,41 @@ export function AuthLanding() {
           </div>
 
           {authError && (
-            <p className="mt-4 text-xs text-rose-400" role="alert">
-              {authError}
-            </p>
+            <div
+              className="mt-4 max-w-md rounded-lg border border-rose-500/25 bg-rose-500/10 p-3.5 text-xs text-rose-200"
+              role="alert"
+            >
+              <p className="leading-relaxed">{authError}</p>
+              {unauthorizedHost && (
+                <div className="mt-3 space-y-2 border-t border-rose-500/20 pt-2.5 text-[11px] text-zinc-300">
+                  <p>
+                    Add this domain under Firebase Console → Authentication → Settings → Authorized domains:
+                  </p>
+                  <div className="flex items-center gap-2">
+                    <code className="flex-1 truncate rounded bg-black/40 px-2 py-1 font-mono-tabular text-[11px] text-zinc-100">
+                      {unauthorizedHost}
+                    </code>
+                    <button
+                      type="button"
+                      onClick={copyHost}
+                      className="inline-flex shrink-0 items-center gap-1 rounded bg-zinc-100 px-2 py-1 text-[11px] font-medium text-zinc-950 hover:bg-white"
+                    >
+                      {copiedHost ? <Check className="h-3 w-3" /> : <Copy className="h-3 w-3" />}
+                      {copiedHost ? 'Copied' : 'Copy'}
+                    </button>
+                  </div>
+                  <a
+                    href={FIREBASE_AUTH_SETTINGS_URL}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="inline-flex items-center gap-1 font-medium text-zinc-100 underline underline-offset-2 hover:text-white"
+                  >
+                    Open Firebase Authentication Settings
+                    <ExternalLink className="h-3 w-3" />
+                  </a>
+                </div>
+              )}
+            </div>
           )}
 
           <div className="mt-12 grid grid-cols-3 gap-6 border-t border-zinc-900 pt-7">
@@ -98,7 +143,7 @@ export function AuthLanding() {
             <div>
               <p className="font-display text-sm font-semibold text-zinc-100">Grid & Stories</p>
               <p className="mt-1 text-xs leading-relaxed text-zinc-500">
-                Preview 4:5 feeds, 9:16 stories, and monthly schedules.
+                Preview 3:4 feeds, 9:16 stories, and monthly schedules.
               </p>
             </div>
             <div>
@@ -151,7 +196,7 @@ export function AuthLanding() {
                 {SHOWCASE_POSTS.map((post) => (
                   <div
                     key={post.src}
-                    className="group relative aspect-[4/5] overflow-hidden rounded-md bg-zinc-900"
+                    className="group relative aspect-[3/4] overflow-hidden rounded-md bg-zinc-900"
                   >
                     <img
                       src={post.src}

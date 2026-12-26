@@ -63,7 +63,7 @@ function UploadVisualBody({
   const [sourceMode, setSourceMode] = useState<'file' | 'url'>('file');
   const [type, setType] = useState<VisualType>(defaultType);
   const [aspectRatio, setAspectRatio] = useState<AspectRatioType>(
-    defaultType === 'story' ? '9:16' : '4:5'
+    defaultType === 'story' ? '9:16' : '3:4'
   );
   const [status, setStatus] = useState<ApprovalStatus>('pending');
   const [hashtags, setHashtags] = useState('');
@@ -80,7 +80,7 @@ function UploadVisualBody({
 
   const handleTypeChange = (next: VisualType) => {
     setType(next);
-    setAspectRatio(next === 'story' ? '9:16' : '4:5');
+    setAspectRatio(next === 'story' ? '9:16' : '3:4');
   };
 
   const processFiles = async (fileList: FileList | File[]) => {
@@ -227,7 +227,9 @@ function UploadVisualBody({
       ? 'aspect-[9/16] max-h-[380px] mx-auto'
       : aspectRatio === '1:1'
         ? 'aspect-square'
-        : 'aspect-[4/5]';
+        : aspectRatio === '4:5'
+          ? 'aspect-[4/5]'
+          : 'aspect-[3/4]';
 
   return (
     <motion.div
@@ -460,7 +462,7 @@ function UploadVisualBody({
             <div className="flex items-center justify-between pt-1 text-xs">
               <span className="text-zinc-500">Frame ratio</span>
               <div className="flex items-center gap-1 rounded-md bg-zinc-900 p-0.5">
-                {(['4:5', '1:1'] as AspectRatioType[]).map((ratio) => (
+                {(['3:4', '1:1'] as AspectRatioType[]).map((ratio) => (
                   <button
                     key={ratio}
                     type="button"
