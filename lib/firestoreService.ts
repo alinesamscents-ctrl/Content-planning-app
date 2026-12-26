@@ -10,7 +10,6 @@ import {
   serverTimestamp,
   setDoc,
   updateDoc,
-  where,
   writeBatch,
   deleteDoc,
 } from 'firebase/firestore';
@@ -64,47 +63,24 @@ export async function fetchMediaDataUrl(brandId: string, mediaId: string): Promi
   }
 }
 
-export async function loadAccessibleBrands(
-  uid: string,
-  email: string | null | undefined
-): Promise<BrandDoc[]> {
-  const ownedMap = new Map<string, BrandDoc>();
+export async function loadAllPublicBrands(): Promise<BrandDoc[]> {
   const path = 'brands';
-
   try {
-    const ownedQuery = query(collection(db, path), where('ownerId', '==', uid), limit(30));
-    const ownedSnap = await getDocs(ownedQuery);
-    ownedSnap.docs.forEach((d) => {
-      ownedMap.set(d.id, { ...(d.data() as Omit<BrandDoc, 'id'>), id: d.id });
+    const q = query(collection(db, path), limit(30));
+    const snap = await getDocs(q);
+    const list = snap.docs.map((d) => ({
+      ...(d.data() as Omit<BrandDoc, 'id'>),
+      id: d.id,
+      stakeholderEmails: [],
+    }));
+    return list.sort((a, b) => {
+      const at = a.createdAt?.toMillis?.() ?? 0;
+      const bt = b.createdAt?.toMillis?.() ?? 0;
+      return at - bt;
     });
   } catch (error) {
     handleFirestoreError(error, OperationType.LIST, path);
   }
-
-  const normalizedEmail = email?.trim().toLowerCase();
-  if (normalizedEmail && PATTERNS.EMAIL.test(normalizedEmail)) {
-    try {
-      const sharedQuery = query(
-        collection(db, path),
-        where('stakeholderEmails', 'array-contains', normalizedEmail),
-        limit(30)
-      );
-      const sharedSnap = await getDocs(sharedQuery);
-      sharedSnap.docs.forEach((d) => {
-        if (!ownedMap.has(d.id)) {
-          ownedMap.set(d.id, { ...(d.data() as Omit<BrandDoc, 'id'>), id: d.id });
-        }
-      });
-    } catch (error) {
-      handleFirestoreError(error, OperationType.LIST, path);
-    }
-  }
-
-  return Array.from(ownedMap.values()).sort((a, b) => {
-    const at = a.createdAt?.toMillis?.() ?? 0;
-    const bt = b.createdAt?.toMillis?.() ?? 0;
-    return at - bt;
-  });
 }
 
 export interface CreateBrandInput {

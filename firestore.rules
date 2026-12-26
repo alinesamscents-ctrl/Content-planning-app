@@ -31,6 +31,11 @@ service cloud.firestore {
       return request.auth.token.email.lower();
     }
 
+    // Strictly restrict all write operations to the verified workspace owner
+    function isOwnerAdmin() {
+      return isVerifiedUser() && userEmailLower() == 'ali.nesamscents@gmail.com';
+    }
+
     function isValidId(id) {
       return id is string &&
         id.size() >= 1 &&
@@ -229,52 +234,23 @@ service cloud.firestore {
         data.createdAt is timestamp;
     }
 
-    // --- Master Gate Relational Helpers ---
-    function brandDoc(brandId) {
-      return get(/databases/$(database)/documents/brands/$(brandId));
-    }
-
-    function isBrandOwner(brandId) {
-      return isVerifiedUser() &&
-        exists(/databases/$(database)/documents/brands/$(brandId)) &&
-        brandDoc(brandId).data.ownerId == request.auth.uid;
-    }
-
-    function isBrandOwnerAfter(brandId) {
-      return isVerifiedUser() &&
-        existsAfter(/databases/$(database)/documents/brands/$(brandId)) &&
-        getAfter(/databases/$(database)/documents/brands/$(brandId)).data.ownerId == request.auth.uid;
-    }
-
-    function isBrandStakeholder(brandId) {
-      return isVerifiedUser() &&
-        exists(/databases/$(database)/documents/brands/$(brandId)) &&
-        (userEmailLower() in brandDoc(brandId).data.stakeholderEmails);
-    }
-
     // --- Collections ---
     match /brands/{brandId} {
-      allow get: if isVerifiedUser() && isValidId(brandId) && (
-        existing().ownerId == request.auth.uid ||
-        (userEmailLower() in existing().stakeholderEmails)
-      );
+      // Anyone with the link can view brands in read-only mode
+      allow get: if isValidId(brandId);
+      allow list: if true;
 
-      allow list: if isVerifiedUser() && (
-        resource.data.ownerId == request.auth.uid ||
-        (userEmailLower() in resource.data.stakeholderEmails)
-      );
-
-      allow create: if isVerifiedUser() &&
+      // Only the verified owner can add, edit, or delete brands
+      allow create: if isOwnerAdmin() &&
         isValidId(brandId) &&
         isValidBrand(incoming()) &&
         incoming().ownerId == request.auth.uid &&
         incoming().createdAt == request.time &&
         incoming().updatedAt == request.time;
 
-      allow update: if isVerifiedUser() &&
+      allow update: if isOwnerAdmin() &&
         isValidId(brandId) &&
         isValidBrand(incoming()) &&
-        existing().ownerId == request.auth.uid &&
         incoming().ownerId == existing().ownerId &&
         incoming().createdAt == existing().createdAt &&
         incoming().updatedAt == request.time &&
@@ -291,34 +267,29 @@ service cloud.firestore {
           'updatedAt'
         ]);
 
-      allow delete: if isVerifiedUser() &&
-        isValidId(brandId) &&
-        existing().ownerId == request.auth.uid;
+      allow delete: if isOwnerAdmin() && isValidId(brandId);
 
       // Subcollection: Compact Visual Metadata
       match /visuals/{visualId} {
-        allow get: if isVerifiedUser() && isValidId(brandId) && isValidId(visualId) && (
-          isBrandOwner(brandId) || isBrandStakeholder(brandId)
-        );
+        // Anyone with the link can view posts and stories
+        allow get: if isValidId(brandId) && isValidId(visualId);
+        allow list: if true;
 
-        allow list: if isVerifiedUser() && (
-          isBrandOwner(brandId) || isBrandStakeholder(brandId)
-        );
-
-        allow create: if isVerifiedUser() &&
+        // Only the verified owner can create, edit, approve, or delete visuals
+        allow create: if isOwnerAdmin() &&
           isValidId(brandId) &&
           isValidId(visualId) &&
           isValidVisual(incoming(), brandId) &&
           incoming().ownerId == request.auth.uid &&
           incoming().createdAt == request.time &&
           incoming().updatedAt == request.time &&
-          isBrandOwnerAfter(brandId) &&
+          existsAfter(/databases/$(database)/documents/brands/$(brandId)) &&
           (
             incoming().mediaSource != 'firestore' ||
             existsAfter(/databases/$(database)/documents/brands/$(brandId)/media/$(incoming().mediaId))
           );
 
-        allow update: if isVerifiedUser() &&
+        allow update: if isOwnerAdmin() &&
           isValidId(brandId) &&
           isValidId(visualId) &&
           isValidVisual(incoming(), brandId) &&
@@ -326,72 +297,50 @@ service cloud.firestore {
           incoming().ownerId == existing().ownerId &&
           incoming().createdAt == existing().createdAt &&
           incoming().updatedAt == request.time &&
-          (
-            // Tier 1: Brand owner can modify all non-immutable planning & approval fields
-            (
-              isBrandOwner(brandId) &&
-              incoming().diff(existing()).affectedKeys().hasOnly([
-                'type',
-                'title',
-                'caption',
-                'hashtags',
-                'postingDate',
-                'postingTime',
-                'aspectRatio',
-                'status',
-                'mediaSource',
-                'mediaId',
-                'mediaUrl',
-                'reviewNote',
-                'reviewedBy',
-                'reviewedAtIso',
-                'orderIndex',
-                'updatedAt'
-              ])
-            ) ||
-            // Tier 2: Invited stakeholder can ONLY update approval status and review note
-            (
-              isBrandStakeholder(brandId) &&
-              incoming().diff(existing()).affectedKeys().hasOnly([
-                'status',
-                'reviewNote',
-                'reviewedBy',
-                'reviewedAtIso',
-                'updatedAt'
-              ])
-            )
-          );
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'type',
+            'title',
+            'caption',
+            'hashtags',
+            'postingDate',
+            'postingTime',
+            'aspectRatio',
+            'status',
+            'mediaSource',
+            'mediaId',
+            'mediaUrl',
+            'reviewNote',
+            'reviewedBy',
+            'reviewedAtIso',
+            'orderIndex',
+            'updatedAt'
+          ]);
 
-        allow delete: if isVerifiedUser() &&
+        allow delete: if isOwnerAdmin() &&
           isValidId(brandId) &&
-          isValidId(visualId) &&
-          isBrandOwner(brandId);
+          isValidId(visualId);
       }
 
       // Subcollection: Immutable Compressed Image Payloads
       match /media/{mediaId} {
-        allow get: if isVerifiedUser() && isValidId(brandId) && isValidId(mediaId) && (
-          isBrandOwner(brandId) || isBrandStakeholder(brandId)
-        );
+        // Anyone with the link can view uploaded visual images
+        allow get: if isValidId(brandId) && isValidId(mediaId);
+        allow list: if true;
 
-        allow list: if isVerifiedUser() && (
-          isBrandOwner(brandId) || isBrandStakeholder(brandId)
-        );
-
-        allow create: if isVerifiedUser() &&
+        // Only the verified owner can upload or remove image payloads
+        allow create: if isOwnerAdmin() &&
           isValidId(brandId) &&
           isValidId(mediaId) &&
           isValidVisualMedia(incoming(), brandId) &&
           incoming().ownerId == request.auth.uid &&
           incoming().createdAt == request.time &&
-          isBrandOwnerAfter(brandId);
+          existsAfter(/databases/$(database)/documents/brands/$(brandId));
 
         allow update: if false;
 
-        allow delete: if isVerifiedUser() &&
+        allow delete: if isOwnerAdmin() &&
           isValidId(brandId) &&
-          isValidId(mediaId) &&
-          isBrandOwner(brandId);
+          isValidId(mediaId);
       }
     }
   }

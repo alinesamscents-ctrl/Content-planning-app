@@ -24,6 +24,7 @@ interface StoryViewerModalProps {
   stories: VisualDoc[];
   activeIndex: number | null;
   brand: BrandDoc | null;
+  isOwner: boolean;
   onChangeIndex: (index: number | null) => void;
   onApprove: (visualId: string, status: ApprovalStatus) => Promise<void>;
   onOpenDetail: (visual: VisualDoc) => void;
@@ -33,6 +34,7 @@ export function StoryViewerModal({
   stories,
   activeIndex,
   brand,
+  isOwner,
   onChangeIndex,
   onApprove,
   onOpenDetail,
@@ -187,44 +189,46 @@ export function StoryViewerModal({
                 </p>
               )}
 
-              <div className="mt-3 flex items-center gap-2">
-                <button
-                  type="button"
-                  onClick={() => onApprove(activeStory.id, 'approved')}
-                  className={`inline-flex flex-1 items-center justify-center gap-1.5 rounded-lg px-3 py-2 text-xs font-medium transition-colors whitespace-nowrap ${
-                    activeStory.status === 'approved'
-                      ? 'bg-emerald-500 text-zinc-950'
-                      : 'bg-white/15 text-white backdrop-blur-md hover:bg-emerald-500/80 hover:text-zinc-950'
-                  }`}
-                >
-                  <CheckCircle2 className="h-3.5 w-3.5" />
-                  {activeStory.status === 'approved' ? 'Approved' : 'Approve'}
-                </button>
-                <button
-                  type="button"
-                  onClick={() => onApprove(activeStory.id, 'changes_requested')}
-                  className={`inline-flex items-center justify-center gap-1.5 rounded-lg px-3 py-2 text-xs font-medium transition-colors whitespace-nowrap ${
-                    activeStory.status === 'changes_requested'
-                      ? 'bg-rose-500 text-white'
-                      : 'bg-white/15 text-white backdrop-blur-md hover:bg-rose-500/80'
-                  }`}
-                >
-                  <AlertCircle className="h-3.5 w-3.5" />
-                  Changes
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    const target = activeStory;
-                    onChangeIndex(null);
-                    onOpenDetail(target);
-                  }}
-                  className="inline-flex items-center justify-center rounded-lg bg-white/15 p-2 text-white backdrop-blur-md transition-colors hover:bg-white/25"
-                  aria-label="Edit story details"
-                >
-                  <Pencil className="h-3.5 w-3.5" />
-                </button>
-              </div>
+              {isOwner && (
+                <div className="mt-3 flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => onApprove(activeStory.id, 'approved')}
+                    className={`inline-flex flex-1 items-center justify-center gap-1.5 rounded-lg px-3 py-2 text-xs font-medium transition-colors whitespace-nowrap ${
+                      activeStory.status === 'approved'
+                        ? 'bg-emerald-500 text-zinc-950'
+                        : 'bg-white/15 text-white backdrop-blur-md hover:bg-emerald-500/80 hover:text-zinc-950'
+                    }`}
+                  >
+                    <CheckCircle2 className="h-3.5 w-3.5" />
+                    {activeStory.status === 'approved' ? 'Approved' : 'Approve'}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => onApprove(activeStory.id, 'changes_requested')}
+                    className={`inline-flex items-center justify-center gap-1.5 rounded-lg px-3 py-2 text-xs font-medium transition-colors whitespace-nowrap ${
+                      activeStory.status === 'changes_requested'
+                        ? 'bg-rose-500 text-white'
+                        : 'bg-white/15 text-white backdrop-blur-md hover:bg-rose-500/80'
+                    }`}
+                  >
+                    <AlertCircle className="h-3.5 w-3.5" />
+                    Changes
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const target = activeStory;
+                      onChangeIndex(null);
+                      onOpenDetail(target);
+                    }}
+                    className="inline-flex items-center justify-center rounded-lg bg-white/15 p-2 text-white backdrop-blur-md transition-colors hover:bg-white/25"
+                    aria-label="Edit story details"
+                  >
+                    <Pencil className="h-3.5 w-3.5" />
+                  </button>
+                </div>
+              )}
             </div>
           </motion.div>
         </div>

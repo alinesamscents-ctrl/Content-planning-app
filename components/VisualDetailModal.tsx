@@ -241,76 +241,104 @@ function VisualDetailBody({
         </div>
 
         <div className="flex-1 space-y-5 px-6 py-5">
-          <div className="rounded-lg border border-zinc-800/80 bg-[#0D0D11] p-4">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <span className="text-xs font-medium text-zinc-300">Stakeholder Approval</span>
-              {visual.reviewedBy && (
-                <span className="text-[11px] text-zinc-500">
-                  Last by {visual.reviewedBy}
+          {isOwner ? (
+            <div className="rounded-lg border border-zinc-800/80 bg-[#0D0D11] p-4">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="text-xs font-medium text-zinc-300">Approval Status</span>
+                {visual.reviewedBy && (
+                  <span className="text-[11px] text-zinc-500">
+                    Last by {visual.reviewedBy}
+                  </span>
+                )}
+              </div>
+              <div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-3">
+                <button
+                  type="button"
+                  disabled={approving !== null}
+                  onClick={() => handleStatusAction('approved')}
+                  className={`inline-flex items-center justify-center gap-1.5 rounded-lg px-3 py-2 text-xs font-medium transition-colors whitespace-nowrap ${
+                    visual.status === 'approved'
+                      ? 'bg-emerald-500 text-zinc-950'
+                      : 'border border-emerald-500/30 bg-emerald-500/10 text-emerald-300 hover:bg-emerald-500/20'
+                  }`}
+                >
+                  <CheckCircle2 className="h-3.5 w-3.5" />
+                  {approving === 'approved'
+                    ? 'Saving…'
+                    : visual.status === 'approved'
+                      ? 'Approved'
+                      : 'Approve'}
+                </button>
+                <button
+                  type="button"
+                  disabled={approving !== null}
+                  onClick={() => handleStatusAction('changes_requested')}
+                  className={`inline-flex items-center justify-center gap-1.5 rounded-lg px-3 py-2 text-xs font-medium transition-colors whitespace-nowrap ${
+                    visual.status === 'changes_requested'
+                      ? 'bg-rose-500 text-white'
+                      : 'border border-rose-500/30 bg-rose-500/10 text-rose-300 hover:bg-rose-500/20'
+                  }`}
+                >
+                  <AlertCircle className="h-3.5 w-3.5" />
+                  {approving === 'changes_requested' ? 'Saving…' : 'Needs changes'}
+                </button>
+                <button
+                  type="button"
+                  disabled={approving !== null}
+                  onClick={() => handleStatusAction('pending')}
+                  className={`col-span-2 inline-flex items-center justify-center gap-1.5 rounded-lg px-3 py-2 text-xs font-medium transition-colors sm:col-span-1 whitespace-nowrap ${
+                    visual.status === 'pending'
+                      ? 'bg-amber-500/25 text-amber-200 border border-amber-500/40'
+                      : 'border border-zinc-800 bg-zinc-900 text-zinc-300 hover:border-zinc-700'
+                  }`}
+                >
+                  <Clock className="h-3.5 w-3.5" />
+                  {approving === 'pending' ? 'Saving…' : 'Pending'}
+                </button>
+              </div>
+
+              <div className="mt-3">
+                <label htmlFor="review-note" className="mb-1 block text-[11px] text-zinc-400">
+                  Review Note (as {reviewerLabel})
+                </label>
+                <textarea
+                  id="review-note"
+                  rows={2}
+                  maxLength={LIMITS.REVIEW_NOTE_MAX}
+                  value={reviewNote}
+                  onChange={(e) => setReviewNote(e.target.value)}
+                  placeholder="Leave brief feedback on copy, timing, or crop…"
+                  className="w-full resize-none rounded-lg border border-zinc-800 bg-[#09090B] px-3 py-2 text-xs text-zinc-100 placeholder:text-zinc-600 focus:border-zinc-500 focus:outline-none"
+                />
+              </div>
+            </div>
+          ) : (
+            <div className="rounded-lg border border-zinc-800/80 bg-[#0D0D11] p-4">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-xs font-medium text-zinc-300">Approval Status</span>
+                <span className={`inline-flex items-center gap-1.5 text-xs font-medium ${STATUS_TEXT_CLASSES[visual.status]}`}>
+                  {visual.status === 'approved' ? (
+                    <CheckCircle2 className="h-3.5 w-3.5" />
+                  ) : visual.status === 'changes_requested' ? (
+                    <AlertCircle className="h-3.5 w-3.5" />
+                  ) : visual.status === 'pending' ? (
+                    <Clock className="h-3.5 w-3.5" />
+                  ) : (
+                    <FileEdit className="h-3.5 w-3.5" />
+                  )}
+                  {STATUS_LONG_LABELS[visual.status]}
                 </span>
+              </div>
+              {visual.reviewNote && (
+                <p className="mt-2.5 text-xs leading-relaxed text-zinc-300">
+                  {visual.reviewNote}
+                  {visual.reviewedBy && (
+                    <span className="ml-1.5 text-zinc-500">— {visual.reviewedBy}</span>
+                  )}
+                </p>
               )}
             </div>
-            <div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-3">
-              <button
-                type="button"
-                disabled={approving !== null}
-                onClick={() => handleStatusAction('approved')}
-                className={`inline-flex items-center justify-center gap-1.5 rounded-lg px-3 py-2 text-xs font-medium transition-colors whitespace-nowrap ${
-                  visual.status === 'approved'
-                    ? 'bg-emerald-500 text-zinc-950'
-                    : 'border border-emerald-500/30 bg-emerald-500/10 text-emerald-300 hover:bg-emerald-500/20'
-                }`}
-              >
-                <CheckCircle2 className="h-3.5 w-3.5" />
-                {approving === 'approved'
-                  ? 'Saving…'
-                  : visual.status === 'approved'
-                    ? 'Approved'
-                    : 'Approve'}
-              </button>
-              <button
-                type="button"
-                disabled={approving !== null}
-                onClick={() => handleStatusAction('changes_requested')}
-                className={`inline-flex items-center justify-center gap-1.5 rounded-lg px-3 py-2 text-xs font-medium transition-colors whitespace-nowrap ${
-                  visual.status === 'changes_requested'
-                    ? 'bg-rose-500 text-white'
-                    : 'border border-rose-500/30 bg-rose-500/10 text-rose-300 hover:bg-rose-500/20'
-                }`}
-              >
-                <AlertCircle className="h-3.5 w-3.5" />
-                {approving === 'changes_requested' ? 'Saving…' : 'Needs changes'}
-              </button>
-              <button
-                type="button"
-                disabled={approving !== null}
-                onClick={() => handleStatusAction('pending')}
-                className={`col-span-2 inline-flex items-center justify-center gap-1.5 rounded-lg px-3 py-2 text-xs font-medium transition-colors sm:col-span-1 whitespace-nowrap ${
-                  visual.status === 'pending'
-                    ? 'bg-amber-500/25 text-amber-200 border border-amber-500/40'
-                    : 'border border-zinc-800 bg-zinc-900 text-zinc-300 hover:border-zinc-700'
-                }`}
-              >
-                <Clock className="h-3.5 w-3.5" />
-                {approving === 'pending' ? 'Saving…' : 'Pending'}
-              </button>
-            </div>
-
-            <div className="mt-3">
-              <label htmlFor="review-note" className="mb-1 block text-[11px] text-zinc-400">
-                Review Note (as {reviewerLabel})
-              </label>
-              <textarea
-                id="review-note"
-                rows={2}
-                maxLength={LIMITS.REVIEW_NOTE_MAX}
-                value={reviewNote}
-                onChange={(e) => setReviewNote(e.target.value)}
-                placeholder="Leave brief feedback on copy, timing, or crop…"
-                className="w-full resize-none rounded-lg border border-zinc-800 bg-[#09090B] px-3 py-2 text-xs text-zinc-100 placeholder:text-zinc-600 focus:border-zinc-500 focus:outline-none"
-              />
-            </div>
-          </div>
+          )}
 
           {isOwner ? (
             <div className="space-y-4">
@@ -494,7 +522,7 @@ function VisualDetailBody({
               </button>
             )
           ) : (
-            <span className="text-[11px] text-zinc-500">Reviewer access</span>
+            <span className="text-[11px] text-zinc-500">View-only access</span>
           )}
 
           <div className="flex items-center gap-2">
