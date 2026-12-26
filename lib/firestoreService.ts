@@ -1,0 +1,620 @@
+'use client';
+
+import {
+  collection,
+  doc,
+  getDoc,
+  getDocs,
+  limit,
+  query,
+  serverTimestamp,
+  setDoc,
+  updateDoc,
+  where,
+  writeBatch,
+  deleteDoc,
+} from 'firebase/firestore';
+import { db } from './firebase';
+import { handleFirestoreError, OperationType } from './firestoreErrors';
+import {
+  addDaysIso,
+  ApprovalStatus,
+  AspectRatioType,
+  BrandDoc,
+  generateSafeId,
+  getTodayIso,
+  LIMITS,
+  MediaSourceType,
+  PATTERNS,
+  sanitizeHandle,
+  VisualDoc,
+  VisualMediaDoc,
+  VisualType,
+} from './types';
+import type { CompressedImageResult } from './imageUtils';
+
+// In-memory cache prevents redundant Firestore reads for immutable media blobs
+const mediaDataUrlCache = new Map<string, string>();
+
+export function cacheMediaDataUrl(brandId: string, mediaId: string, dataUrl: string) {
+  mediaDataUrlCache.set(`${brandId}/${mediaId}`, dataUrl);
+}
+
+export function getCachedMediaDataUrl(brandId: string, mediaId: string): string | undefined {
+  return mediaDataUrlCache.get(`${brandId}/${mediaId}`);
+}
+
+export async function fetchMediaDataUrl(brandId: string, mediaId: string): Promise<string | null> {
+  const key = `${brandId}/${mediaId}`;
+  const cached = mediaDataUrlCache.get(key);
+  if (cached) return cached;
+
+  const path = `brands/${brandId}/media/${mediaId}`;
+  try {
+    const snap = await getDoc(doc(db, 'brands', brandId, 'media', mediaId));
+    if (!snap.exists()) return null;
+    const data = snap.data() as VisualMediaDoc;
+    if (typeof data.dataUrl === 'string' && data.dataUrl.length > 0) {
+      mediaDataUrlCache.set(key, data.dataUrl);
+      return data.dataUrl;
+    }
+    return null;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.GET, path);
+  }
+}
+
+export async function loadAccessibleBrands(
+  uid: string,
+  email: string | null | undefined
+): Promise<BrandDoc[]> {
+  const ownedMap = new Map<string, BrandDoc>();
+  const path = 'brands';
+
+  try {
+    const ownedQuery = query(collection(db, path), where('ownerId', '==', uid), limit(30));
+    const ownedSnap = await getDocs(ownedQuery);
+    ownedSnap.docs.forEach((d) => {
+      ownedMap.set(d.id, { ...(d.data() as Omit<BrandDoc, 'id'>), id: d.id });
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.LIST, path);
+  }
+
+  const normalizedEmail = email?.trim().toLowerCase();
+  if (normalizedEmail && PATTERNS.EMAIL.test(normalizedEmail)) {
+    try {
+      const sharedQuery = query(
+        collection(db, path),
+        where('stakeholderEmails', 'array-contains', normalizedEmail),
+        limit(30)
+      );
+      const sharedSnap = await getDocs(sharedQuery);
+      sharedSnap.docs.forEach((d) => {
+        if (!ownedMap.has(d.id)) {
+          ownedMap.set(d.id, { ...(d.data() as Omit<BrandDoc, 'id'>), id: d.id });
+        }
+      });
+    } catch (error) {
+      handleFirestoreError(error, OperationType.LIST, path);
+    }
+  }
+
+  return Array.from(ownedMap.values()).sort((a, b) => {
+    const at = a.createdAt?.toMillis?.() ?? 0;
+    const bt = b.createdAt?.toMillis?.() ?? 0;
+    return at - bt;
+  });
+}
+
+export interface CreateBrandInput {
+  name: string;
+  handle: string;
+  bio: string;
+  category: string;
+  accentColor: string;
+  avatarUrl: string;
+  followersLabel: string;
+  followingLabel: string;
+  stakeholderEmails?: string[];
+}
+
+function normalizeStakeholderEmails(raw: string[] | undefined): string[] {
+  if (!raw || raw.length === 0) return [];
+  const unique = new Set<string>();
+  for (const item of raw) {
+    const clean = item.trim().toLowerCase();
+    if (clean && PATTERNS.EMAIL.test(clean) && clean.length <= 160) {
+      unique.add(clean);
+    }
+    if (unique.size >= LIMITS.STAKEHOLDER_MAX) break;
+  }
+  return Array.from(unique);
+}
+
+function sanitizeSafeUrl(raw: string, maxLen: number): string {
+  const trimmed = raw.trim().slice(0, maxLen);
+  if (!trimmed) return '';
+  if (/^https:\/\/.+/.test(trimmed)) return trimmed;
+  if (/^\/[a-zA-Z0-9_\-./]+$/.test(trimmed)) return trimmed;
+  return '';
+}
+
+export async function createBrand(uid: string, input: CreateBrandInput): Promise<string> {
+  const brandId = generateSafeId('brand');
+  const name = input.name.trim().slice(0, LIMITS.BRAND_NAME_MAX);
+  const handle = sanitizeHandle(input.handle);
+  if (!name) throw new Error('Brand name is required.');
+  if (!handle || !PATTERNS.HANDLE.test(handle)) {
+    throw new Error('Instagram handle may only contain letters, numbers, periods, and underscores.');
+  }
+
+  const accentColor = PATTERNS.HEX_COLOR.test(input.accentColor)
+    ? input.accentColor
+    : '#D4A373';
+
+  const payload = {
+    name,
+    handle,
+    bio: input.bio.trim().slice(0, LIMITS.BIO_MAX),
+    category: input.category.trim().slice(0, LIMITS.CATEGORY_MAX),
+    accentColor,
+    avatarUrl: sanitizeSafeUrl(input.avatarUrl, LIMITS.AVATAR_URL_MAX),
+    followersLabel: input.followersLabel.trim().slice(0, LIMITS.FOLLOWERS_MAX),
+    followingLabel: input.followingLabel.trim().slice(0, LIMITS.FOLLOWERS_MAX),
+    ownerId: uid,
+    stakeholderEmails: normalizeStakeholderEmails(input.stakeholderEmails),
+    createdAt: serverTimestamp(),
+    updatedAt: serverTimestamp(),
+  };
+
+  const path = `brands/${brandId}`;
+  try {
+    await setDoc(doc(db, 'brands', brandId), payload);
+    return brandId;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.CREATE, path);
+  }
+}
+
+export async function updateBrand(
+  brandId: string,
+  input: Partial<CreateBrandInput>
+): Promise<void> {
+  const patch: Record<string, unknown> = {
+    updatedAt: serverTimestamp(),
+  };
+
+  if (input.name !== undefined) {
+    const clean = input.name.trim().slice(0, LIMITS.BRAND_NAME_MAX);
+    if (!clean) throw new Error('Brand name cannot be empty.');
+    patch.name = clean;
+  }
+  if (input.handle !== undefined) {
+    const clean = sanitizeHandle(input.handle);
+    if (!clean || !PATTERNS.HANDLE.test(clean)) {
+      throw new Error('Instagram handle may only contain letters, numbers, periods, and underscores.');
+    }
+    patch.handle = clean;
+  }
+  if (input.bio !== undefined) patch.bio = input.bio.trim().slice(0, LIMITS.BIO_MAX);
+  if (input.category !== undefined) patch.category = input.category.trim().slice(0, LIMITS.CATEGORY_MAX);
+  if (input.accentColor !== undefined && PATTERNS.HEX_COLOR.test(input.accentColor)) {
+    patch.accentColor = input.accentColor;
+  }
+  if (input.avatarUrl !== undefined) {
+    patch.avatarUrl = sanitizeSafeUrl(input.avatarUrl, LIMITS.AVATAR_URL_MAX);
+  }
+  if (input.followersLabel !== undefined) {
+    patch.followersLabel = input.followersLabel.trim().slice(0, LIMITS.FOLLOWERS_MAX);
+  }
+  if (input.followingLabel !== undefined) {
+    patch.followingLabel = input.followingLabel.trim().slice(0, LIMITS.FOLLOWERS_MAX);
+  }
+  if (input.stakeholderEmails !== undefined) {
+    patch.stakeholderEmails = normalizeStakeholderEmails(input.stakeholderEmails);
+  }
+
+  const path = `brands/${brandId}`;
+  try {
+    await updateDoc(doc(db, 'brands', brandId), patch);
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+export async function deleteBrandWithContents(brandId: string): Promise<void> {
+  const visualsPath = `brands/${brandId}/visuals`;
+  const mediaPath = `brands/${brandId}/media`;
+
+  try {
+    const visualsSnap = await getDocs(query(collection(db, visualsPath), limit(200)));
+    const mediaSnap = await getDocs(query(collection(db, mediaPath), limit(200)));
+
+    const refs = [...visualsSnap.docs.map((d) => d.ref), ...mediaSnap.docs.map((d) => d.ref)];
+    // Delete subcollection docs in batches of 400 before removing parent brand doc
+    for (let i = 0; i < refs.length; i += 400) {
+      const batch = writeBatch(db);
+      refs.slice(i, i + 400).forEach((ref) => batch.delete(ref));
+      await batch.commit();
+    }
+
+    await deleteDoc(doc(db, 'brands', brandId));
+
+    for (const key of Array.from(mediaDataUrlCache.keys())) {
+      if (key.startsWith(`${brandId}/`)) {
+        mediaDataUrlCache.delete(key);
+      }
+    }
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, `brands/${brandId}`);
+  }
+}
+
+export async function loadBrandVisuals(brandId: string): Promise<VisualDoc[]> {
+  const path = `brands/${brandId}/visuals`;
+  try {
+    const q = query(collection(db, path), limit(150));
+    const snap = await getDocs(q);
+    const items = snap.docs.map((d) => ({
+      ...(d.data() as Omit<VisualDoc, 'id'>),
+      id: d.id,
+    }));
+    return sortVisuals(items);
+  } catch (error) {
+    handleFirestoreError(error, OperationType.LIST, path);
+  }
+}
+
+export function sortVisuals(items: VisualDoc[]): VisualDoc[] {
+  return [...items].sort((a, b) => {
+    const dateCompare = b.postingDate.localeCompare(a.postingDate);
+    if (dateCompare !== 0) return dateCompare;
+    const timeCompare = b.postingTime.localeCompare(a.postingTime);
+    if (timeCompare !== 0) return timeCompare;
+    return b.orderIndex - a.orderIndex;
+  });
+}
+
+export interface CreateVisualInput {
+  brandId: string;
+  ownerId: string;
+  type: VisualType;
+  title: string;
+  caption: string;
+  hashtags: string;
+  postingDate: string;
+  postingTime: string;
+  aspectRatio: AspectRatioType;
+  status: ApprovalStatus;
+  mediaSource: MediaSourceType;
+  mediaUrl?: string;
+  compressedImage?: CompressedImageResult;
+  orderIndex?: number;
+}
+
+export async function createVisual(input: CreateVisualInput): Promise<VisualDoc> {
+  const visualId = generateSafeId(input.type === 'story' ? 'story' : 'post');
+  const postingDate = PATTERNS.DATE.test(input.postingDate) ? input.postingDate : getTodayIso();
+  const postingTime = PATTERNS.TIME.test(input.postingTime) ? input.postingTime : '12:00';
+  const orderIndex = Math.max(
+    0,
+    Math.min(LIMITS.ORDER_INDEX_MAX, Math.floor(input.orderIndex ?? Date.now() % 100000))
+  );
+
+  let mediaId = '';
+  let mediaUrl = '';
+
+  const batch = writeBatch(db);
+  const visualRef = doc(db, 'brands', input.brandId, 'visuals', visualId);
+
+  if (input.mediaSource === 'firestore') {
+    if (!input.compressedImage) {
+      throw new Error('Missing image data for upload.');
+    }
+    mediaId = generateSafeId('media');
+    const mediaRef = doc(db, 'brands', input.brandId, 'media', mediaId);
+    batch.set(mediaRef, {
+      brandId: input.brandId,
+      ownerId: input.ownerId,
+      dataUrl: input.compressedImage.dataUrl,
+      mimeType: input.compressedImage.mimeType,
+      width: Math.max(1, Math.min(4096, Math.round(input.compressedImage.width))),
+      height: Math.max(1, Math.min(4096, Math.round(input.compressedImage.height))),
+      createdAt: serverTimestamp(),
+    });
+    cacheMediaDataUrl(input.brandId, mediaId, input.compressedImage.dataUrl);
+  } else {
+    mediaUrl = sanitizeSafeUrl(input.mediaUrl ?? '', LIMITS.MEDIA_URL_MAX);
+    if (!mediaUrl) {
+      throw new Error('Please provide a valid HTTPS image URL or upload an image file.');
+    }
+  }
+
+  const visualPayload = {
+    brandId: input.brandId,
+    ownerId: input.ownerId,
+    type: input.type,
+    title: input.title.trim().slice(0, LIMITS.VISUAL_TITLE_MAX),
+    caption: input.caption.trim().slice(0, LIMITS.CAPTION_MAX),
+    hashtags: input.hashtags.trim().slice(0, LIMITS.HASHTAGS_MAX),
+    postingDate,
+    postingTime,
+    aspectRatio: input.aspectRatio,
+    status: input.status,
+    mediaSource: input.mediaSource,
+    mediaId,
+    mediaUrl,
+    reviewNote: '',
+    reviewedBy: input.status === 'approved' ? 'Brand Owner' : '',
+    reviewedAtIso: input.status === 'approved' ? new Date().toISOString() : '',
+    orderIndex,
+    createdAt: serverTimestamp(),
+    updatedAt: serverTimestamp(),
+  };
+
+  batch.set(visualRef, visualPayload);
+
+  const path = `brands/${input.brandId}/visuals/${visualId}`;
+  try {
+    await batch.commit();
+    return {
+      ...visualPayload,
+      id: visualId,
+      createdAt: null,
+      updatedAt: null,
+    };
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, path);
+  }
+}
+
+export interface UpdateVisualDetailsInput {
+  type?: VisualType;
+  title?: string;
+  caption?: string;
+  hashtags?: string;
+  postingDate?: string;
+  postingTime?: string;
+  aspectRatio?: AspectRatioType;
+  status?: ApprovalStatus;
+  reviewNote?: string;
+  reviewedBy?: string;
+  reviewedAtIso?: string;
+}
+
+export async function updateVisualDetails(
+  brandId: string,
+  visualId: string,
+  input: UpdateVisualDetailsInput
+): Promise<void> {
+  const patch: Record<string, unknown> = {
+    updatedAt: serverTimestamp(),
+  };
+  if (input.type !== undefined) patch.type = input.type;
+  if (input.title !== undefined) patch.title = input.title.trim().slice(0, LIMITS.VISUAL_TITLE_MAX);
+  if (input.caption !== undefined) patch.caption = input.caption.trim().slice(0, LIMITS.CAPTION_MAX);
+  if (input.hashtags !== undefined) {
+    patch.hashtags = input.hashtags.trim().slice(0, LIMITS.HASHTAGS_MAX);
+  }
+  if (input.postingDate !== undefined && PATTERNS.DATE.test(input.postingDate)) {
+    patch.postingDate = input.postingDate;
+  }
+  if (input.postingTime !== undefined && PATTERNS.TIME.test(input.postingTime)) {
+    patch.postingTime = input.postingTime;
+  }
+  if (input.aspectRatio !== undefined) patch.aspectRatio = input.aspectRatio;
+  if (input.status !== undefined) patch.status = input.status;
+  if (input.reviewNote !== undefined) {
+    patch.reviewNote = input.reviewNote.trim().slice(0, LIMITS.REVIEW_NOTE_MAX);
+  }
+  if (input.reviewedBy !== undefined) {
+    patch.reviewedBy = input.reviewedBy.trim().slice(0, LIMITS.REVIEWED_BY_MAX);
+  }
+  if (input.reviewedAtIso !== undefined) {
+    patch.reviewedAtIso = input.reviewedAtIso.slice(0, 40);
+  }
+
+  const path = `brands/${brandId}/visuals/${visualId}`;
+  try {
+    await updateDoc(doc(db, 'brands', brandId, 'visuals', visualId), patch);
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+// Tier-2 safe stakeholder update (touches strictly approval fields)
+export async function updateVisualApproval(
+  brandId: string,
+  visualId: string,
+  status: ApprovalStatus,
+  reviewerLabel: string,
+  reviewNote: string
+): Promise<string> {
+  const reviewedAtIso = new Date().toISOString();
+  const path = `brands/${brandId}/visuals/${visualId}`;
+  try {
+    await updateDoc(doc(db, 'brands', brandId, 'visuals', visualId), {
+      status,
+      reviewNote: reviewNote.trim().slice(0, LIMITS.REVIEW_NOTE_MAX),
+      reviewedBy: reviewerLabel.trim().slice(0, LIMITS.REVIEWED_BY_MAX),
+      reviewedAtIso,
+      updatedAt: serverTimestamp(),
+    });
+    return reviewedAtIso;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+export async function deleteVisual(
+  brandId: string,
+  visual: Pick<VisualDoc, 'id' | 'mediaSource' | 'mediaId'>
+): Promise<void> {
+  const batch = writeBatch(db);
+  batch.delete(doc(db, 'brands', brandId, 'visuals', visual.id));
+  if (visual.mediaSource === 'firestore' && visual.mediaId) {
+    batch.delete(doc(db, 'brands', brandId, 'media', visual.mediaId));
+    mediaDataUrlCache.delete(`${brandId}/${visual.mediaId}`);
+  }
+
+  const path = `brands/${brandId}/visuals/${visual.id}`;
+  try {
+    await batch.commit();
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, path);
+  }
+}
+
+// Explicit user-triggered sample brand creation (7 docs total <= 10 doc cap)
+export async function seedSampleBrand(uid: string): Promise<string> {
+  const brandId = generateSafeId('brand');
+  const today = getTodayIso();
+
+  const batch = writeBatch(db);
+  const brandRef = doc(db, 'brands', brandId);
+  batch.set(brandRef, {
+    name: 'Maison Verre',
+    handle: 'maisonverre.studio',
+    bio: 'Architectural fine fragrance & quiet home objects. Small-batch botanical extracts composed in Grasse.',
+    category: 'Fine Fragrance',
+    accentColor: '#D4A373',
+    avatarUrl: '/images/sample_post_perfume.jpg',
+    followersLabel: '42.8K',
+    followingLabel: '184',
+    ownerId: uid,
+    stakeholderEmails: [],
+    createdAt: serverTimestamp(),
+    updatedAt: serverTimestamp(),
+  });
+
+  const sampleItems: Array<{
+    type: VisualType;
+    aspectRatio: AspectRatioType;
+    title: string;
+    caption: string;
+    hashtags: string;
+    daysOffset: number;
+    time: string;
+    status: ApprovalStatus;
+    mediaUrl: string;
+    reviewNote: string;
+    reviewedBy: string;
+  }> = [
+    {
+      type: 'post',
+      aspectRatio: '4:5',
+      title: 'Amber Flacon Hero',
+      caption:
+        'No. 04 Basalt Amber settles softly into smoked cedar, dry resin, and warm skin. Crafted to linger from dusk until morning.',
+      hashtags: '#MaisonVerre #NicheFragrance #ScentOfTheSeason #LuxuryPerfume',
+      daysOffset: 1,
+      time: '11:00',
+      status: 'approved',
+      mediaUrl: '/images/sample_post_perfume.jpg',
+      reviewNote: 'Lighting and crop feel right for the Q1 launch grid.',
+      reviewedBy: 'Creative Director',
+    },
+    {
+      type: 'post',
+      aspectRatio: '4:5',
+      title: 'Raw Ingredients Flatlay',
+      caption:
+        'Sourced whole: charred cedarwood chips, wild vetiver root, and cold-pressed botanical oils before sixty days of maceration.',
+      hashtags: '#BotanicalExtracts #PerfumeCraft #Grasse #RawIngredients',
+      daysOffset: 3,
+      time: '14:30',
+      status: 'pending',
+      mediaUrl: '/images/sample_post_botanical.jpg',
+      reviewNote: '',
+      reviewedBy: '',
+    },
+    {
+      type: 'post',
+      aspectRatio: '4:5',
+      title: 'Flagship Counter Reveal',
+      caption:
+        'Smoked oak, brushed bronze, and unhurried scent consultations. Our winter salon opens Friday by private appointment.',
+      hashtags: '#FlagshipSpace #RetailDesign #ScentSalon #MinimalArchitecture',
+      daysOffset: 5,
+      time: '17:00',
+      status: 'approved',
+      mediaUrl: '/images/sample_post_atelier.jpg',
+      reviewNote: 'Approved for launch announcement.',
+      reviewedBy: 'Brand Lead',
+    },
+    {
+      type: 'post',
+      aspectRatio: '4:5',
+      title: 'Obsidian Candle Evening',
+      caption:
+        'Notes of black fig, dry incense, and warm beeswax. Poured in matte stoneware designed to outlast the final burn.',
+      hashtags: '#HomeFragrance #ScentedCandle #EveningRitual #ObsidianEdition',
+      daysOffset: 8,
+      time: '19:00',
+      status: 'changes_requested',
+      mediaUrl: '/images/sample_post_ceramics.jpg',
+      reviewNote: 'Consider mentioning the 65-hour burn time in the first sentence.',
+      reviewedBy: 'Marketing Lead',
+    },
+    {
+      type: 'story',
+      aspectRatio: '9:16',
+      title: 'Holiday Gift Unboxing',
+      caption: 'Complimentary silk ribbon wrapping on all 100ml flacons this week. Tap to reserve.',
+      hashtags: '#GiftEdit #Unboxing',
+      daysOffset: 2,
+      time: '10:00',
+      status: 'pending',
+      mediaUrl: '/images/sample_story_unboxing.jpg',
+      reviewNote: '',
+      reviewedBy: '',
+    },
+    {
+      type: 'story',
+      aspectRatio: '9:16',
+      title: 'Oil Dropper Teaser',
+      caption: '30% extrait concentration. Launching Thursday at noon.',
+      hashtags: '#ExtraitDeParfum #Teaser',
+      daysOffset: 4,
+      time: '12:00',
+      status: 'approved',
+      mediaUrl: '/images/sample_story_ingredients.jpg',
+      reviewNote: 'Strong visual hook for countdown sticker.',
+      reviewedBy: 'Creative Director',
+    },
+  ];
+
+  sampleItems.forEach((item, idx) => {
+    const visualId = generateSafeId(item.type);
+    const visualRef = doc(db, 'brands', brandId, 'visuals', visualId);
+    batch.set(visualRef, {
+      brandId,
+      ownerId: uid,
+      type: item.type,
+      title: item.title,
+      caption: item.caption,
+      hashtags: item.hashtags,
+      postingDate: addDaysIso(today, item.daysOffset),
+      postingTime: item.time,
+      aspectRatio: item.aspectRatio,
+      status: item.status,
+      mediaSource: 'asset',
+      mediaId: '',
+      mediaUrl: item.mediaUrl,
+      reviewNote: item.reviewNote,
+      reviewedBy: item.reviewedBy,
+      reviewedAtIso: item.reviewedBy ? new Date().toISOString() : '',
+      orderIndex: 100 + idx,
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
+  });
+
+  try {
+    await batch.commit();
+    return brandId;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, `brands/${brandId}`);
+  }
+}

@@ -1,0 +1,6 @@
+{
+  "name": "Cadence",
+  "description": "Multi-brand Instagram content planning, visual grid preview, and stakeholder approval studio.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

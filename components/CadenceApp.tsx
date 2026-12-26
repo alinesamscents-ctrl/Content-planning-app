@@ -1,0 +1,1352 @@
+'use client';
+
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { AnimatePresence, MotionConfig, motion } from 'motion/react';
+import {
+  Plus,
+  Upload,
+  Share2,
+  Settings2,
+  LogOut,
+  Grid3X3,
+  Rows3,
+  Smartphone,
+  Calendar as CalendarIcon,
+  CheckCircle2,
+  Clock,
+  AlertCircle,
+  FileEdit,
+  Search,
+  Copy,
+  Check,
+  Sparkles,
+  Trash2,
+} from 'lucide-react';
+import { useFirebaseAuth } from './FirebaseProvider';
+import { AuthLanding } from './AuthLanding';
+import { BrandModal } from './BrandModal';
+import { UploadVisualModal } from './UploadVisualModal';
+import { VisualDetailModal } from './VisualDetailModal';
+import { StoryViewerModal } from './StoryViewerModal';
+import { ShareModal } from './ShareModal';
+import { CalendarView } from './CalendarView';
+import { MediaImage } from './MediaImage';
+import { ToastViewport, type ToastItem } from './Toast';
+import {
+  createBrand,
+  deleteBrandWithContents,
+  deleteVisual,
+  loadAccessibleBrands,
+  loadBrandVisuals,
+  seedSampleBrand,
+  sortVisuals,
+  updateBrand,
+  updateVisualApproval,
+  updateVisualDetails,
+  type CreateBrandInput,
+  type UpdateVisualDetailsInput,
+} from '@/lib/firestoreService';
+import {
+  ApprovalStatus,
+  BrandDoc,
+  formatDisplayDate,
+  getInitials,
+  STATUS_LABELS,
+  STATUS_RING_CLASSES,
+  STATUS_TEXT_CLASSES,
+  ViewMode,
+  VisualDoc,
+  VisualType,
+} from '@/lib/types';
+
+function StatusIcon({ status, className = 'h-3.5 w-3.5' }: { status: ApprovalStatus; className?: string }) {
+  if (status === 'approved') return <CheckCircle2 className={className} />;
+  if (status === 'changes_requested') return <AlertCircle className={className} />;
+  if (status === 'pending') return <Clock className={className} />;
+  return <FileEdit className={className} />;
+}
+
+export function CadenceApp() {
+  const { user, authReady, signOutUser } = useFirebaseAuth();
+
+  const [brands, setBrands] = useState<BrandDoc[]>([]);
+  const [activeBrandId, setActiveBrandId] = useState<string | null>(null);
+  const [brandsLoading, setBrandsLoading] = useState(false);
+
+  const [visuals, setVisuals] = useState<VisualDoc[]>([]);
+  const [visualsLoading, setVisualsLoading] = useState(false);
+
+  const [viewMode, setViewMode] = useState<ViewMode>('grid');
+  const [gridRatio, setGridRatio] = useState<'4:5' | '1:1'>('4:5');
+  const [statusFilter, setStatusFilter] = useState<'all' | ApprovalStatus>('all');
+  const [searchQuery, setSearchQuery] = useState('');
+
+  // Modals
+  const [brandModalOpen, setBrandModalOpen] = useState(false);
+  const [brandModalMode, setBrandModalMode] = useState<'create' | 'edit'>('create');
+  const [uploadOpen, setUploadOpen] = useState(false);
+  const [uploadDefaultType, setUploadDefaultType] = useState<VisualType>('post');
+  const [uploadDefaultDate, setUploadDefaultDate] = useState<string | undefined>(undefined);
+  const [selectedVisualId, setSelectedVisualId] = useState<string | null>(null);
+  const [storyViewerIndex, setStoryViewerIndex] = useState<number | null>(null);
+  const [shareOpen, setShareOpen] = useState(false);
+  const [seeding, setSeeding] = useState(false);
+  const [copiedId, setCopiedId] = useState<string | null>(null);
+  const [toasts, setToasts] = useState<ToastItem[]>([]);
+  const [loadError, setLoadError] = useState<string | null>(null);
+
+  const initialBrandParamRef = useRef<string | null>(null);
+
+  useEffect(() => {
+    if (typeof window !== 'undefined') {
+      const params = new URLSearchParams(window.location.search);
+      initialBrandParamRef.current = params.get('brand');
+    }
+  }, []);
+
+  const pushToast = useCallback((message: string, tone: ToastItem['tone'] = 'neutral') => {
+    const id = `${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+    setToasts((prev) => [...prev.slice(-3), { id, message, tone }]);
+    setTimeout(() => {
+      setToasts((prev) => prev.filter((t) => t.id !== id));
+    }, 3400);
+  }, []);
+
+  const dismissToast = useCallback((id: string) => {
+    setToasts((prev) => prev.filter((t) => t.id !== id));
+  }, []);
+
+  // Load brands for authenticated user
+  const uid = user?.uid ?? null;
+  const userEmail = user?.email ?? null;
+
+  const refreshBrands = useCallback(
+    async (preferredBrandId?: string | null) => {
+      if (!uid) return;
+      setBrandsLoading(true);
+      setLoadError(null);
+      try {
+        const list = await loadAccessibleBrands(uid, userEmail);
+        setBrands(list);
+        setActiveBrandId((current) => {
+          if (preferredBrandId && list.some((b) => b.id === preferredBrandId)) {
+            return preferredBrandId;
+          }
+          const urlParam = initialBrandParamRef.current;
+          if (urlParam && list.some((b) => b.id === urlParam)) {
+            initialBrandParamRef.current = null;
+            return urlParam;
+          }
+          if (current && list.some((b) => b.id === current)) {
+            return current;
+          }
+          return list[0]?.id ?? null;
+        });
+      } catch (err) {
+        setLoadError(err instanceof Error ? err.message : 'Unable to load brands.');
+      } finally {
+        setBrandsLoading(false);
+      }
+    },
+    [uid, userEmail]
+  );
+
+  useEffect(() => {
+    if (!authReady || !uid) return;
+    let cancelled = false;
+    loadAccessibleBrands(uid, userEmail)
+      .then((list) => {
+        if (cancelled) return;
+        setBrands(list);
+        setActiveBrandId((current) => {
+          const urlParam = initialBrandParamRef.current;
+          if (urlParam && list.some((b) => b.id === urlParam)) {
+            initialBrandParamRef.current = null;
+            return urlParam;
+          }
+          if (current && list.some((b) => b.id === current)) {
+            return current;
+          }
+          return list[0]?.id ?? null;
+        });
+        setLoadError(null);
+      })
+      .catch((err) => {
+        if (!cancelled) {
+          setLoadError(err instanceof Error ? err.message : 'Unable to load brands.');
+        }
+      })
+      .finally(() => {
+        if (!cancelled) setBrandsLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [authReady, uid, userEmail]);
+
+  // Load visuals when active brand changes
+  useEffect(() => {
+    if (!authReady || !uid || !activeBrandId) return;
+    let cancelled = false;
+
+    loadBrandVisuals(activeBrandId)
+      .then((items) => {
+        if (!cancelled) setVisuals(items);
+      })
+      .catch((err) => {
+        if (!cancelled) {
+          pushToast(
+            err instanceof Error ? err.message : 'Could not load visuals for this brand.',
+            'error'
+          );
+        }
+      })
+      .finally(() => {
+        if (!cancelled) setVisualsLoading(false);
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [authReady, uid, activeBrandId, pushToast]);
+
+  // Sync URL query param softly when switching brand tab
+  useEffect(() => {
+    if (typeof window === 'undefined' || !activeBrandId) return;
+    const url = new URL(window.location.href);
+    if (url.searchParams.get('brand') !== activeBrandId) {
+      url.searchParams.set('brand', activeBrandId);
+      window.history.replaceState({}, '', url.toString());
+    }
+  }, [activeBrandId]);
+
+  const activeBrand = useMemo(
+    () => brands.find((b) => b.id === activeBrandId) ?? null,
+    [brands, activeBrandId]
+  );
+
+  const isOwner = Boolean(activeBrand && user && activeBrand.ownerId === user.uid);
+  const reviewerLabel = user?.displayName || user?.email || 'Reviewer';
+
+  const stats = useMemo(() => {
+    let posts = 0;
+    let stories = 0;
+    let approved = 0;
+    let pending = 0;
+    let changes = 0;
+    for (const v of visuals) {
+      if (v.type === 'post') posts++;
+      else stories++;
+      if (v.status === 'approved') approved++;
+      else if (v.status === 'pending') pending++;
+      else if (v.status === 'changes_requested') changes++;
+    }
+    return { posts, stories, approved, pending, changes, total: visuals.length };
+  }, [visuals]);
+
+  const filteredVisuals = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    return visuals.filter((v) => {
+      if (statusFilter !== 'all' && v.status !== statusFilter) return false;
+      if (!q) return true;
+      return (
+        v.title.toLowerCase().includes(q) ||
+        v.caption.toLowerCase().includes(q) ||
+        v.hashtags.toLowerCase().includes(q) ||
+        v.postingDate.includes(q)
+      );
+    });
+  }, [visuals, statusFilter, searchQuery]);
+
+  const postVisuals = useMemo(
+    () => filteredVisuals.filter((v) => v.type === 'post'),
+    [filteredVisuals]
+  );
+
+  const storyVisuals = useMemo(
+    () => visuals.filter((v) => v.type === 'story'),
+    [visuals]
+  );
+
+  const filteredStoryVisuals = useMemo(
+    () => filteredVisuals.filter((v) => v.type === 'story'),
+    [filteredVisuals]
+  );
+
+  const selectedVisual = useMemo(
+    () => visuals.find((v) => v.id === selectedVisualId) ?? null,
+    [visuals, selectedVisualId]
+  );
+
+  // Handlers
+  const handleCreateOrEditBrand = async (input: CreateBrandInput) => {
+    if (!user) return;
+    if (brandModalMode === 'create') {
+      const newId = await createBrand(user.uid, input);
+      await refreshBrands(newId);
+      pushToast(`Created ${input.name}.`, 'success');
+    } else if (activeBrand) {
+      await updateBrand(activeBrand.id, input);
+      await refreshBrands(activeBrand.id);
+      pushToast(`Updated ${input.name}.`, 'success');
+    }
+  };
+
+  const handleDeleteBrand = async (brandId: string) => {
+    const name = brands.find((b) => b.id === brandId)?.name ?? 'brand';
+    await deleteBrandWithContents(brandId);
+    await refreshBrands();
+    pushToast(`Removed ${name}.`, 'neutral');
+  };
+
+  const handleUpdateStakeholders = async (brandId: string, emails: string[]) => {
+    await updateBrand(brandId, { stakeholderEmails: emails });
+    setBrands((prev) =>
+      prev.map((b) => (b.id === brandId ? { ...b, stakeholderEmails: emails } : b))
+    );
+    pushToast('Stakeholder access updated.', 'success');
+  };
+
+  const handleSeedSample = async () => {
+    if (!user) return;
+    setSeeding(true);
+    try {
+      const brandId = await seedSampleBrand(user.uid);
+      await refreshBrands(brandId);
+      pushToast('Loaded sample brand Maison Verre.', 'success');
+    } catch (err) {
+      pushToast(err instanceof Error ? err.message : 'Could not load sample brand.', 'error');
+    } finally {
+      setSeeding(false);
+    }
+  };
+
+  const handleUploaded = (created: VisualDoc[]) => {
+    setVisuals((prev) => sortVisuals([...created, ...prev]));
+    if (created[0]?.type === 'story' && viewMode === 'grid') {
+      // keep user in grid so they immediately see the new story highlight ring
+    }
+  };
+
+  const handleSaveVisualChanges = async (visualId: string, patch: UpdateVisualDetailsInput) => {
+    if (!activeBrand) return;
+    await updateVisualDetails(activeBrand.id, visualId, patch);
+    setVisuals((prev) =>
+      sortVisuals(prev.map((v) => (v.id === visualId ? { ...v, ...patch } : v)))
+    );
+    pushToast('Saved changes.', 'success');
+  };
+
+  const handleUpdateApproval = async (
+    visualId: string,
+    status: ApprovalStatus,
+    note?: string
+  ) => {
+    if (!activeBrand) return;
+    const current = visuals.find((v) => v.id === visualId);
+    const nextNote = note !== undefined ? note : current?.reviewNote ?? '';
+    const reviewedAtIso = await updateVisualApproval(
+      activeBrand.id,
+      visualId,
+      status,
+      reviewerLabel,
+      nextNote
+    );
+    setVisuals((prev) =>
+      prev.map((v) =>
+        v.id === visualId
+          ? {
+              ...v,
+              status,
+              reviewNote: nextNote,
+              reviewedBy: reviewerLabel,
+              reviewedAtIso,
+            }
+          : v
+      )
+    );
+    pushToast(
+      status === 'approved'
+        ? 'Marked as approved.'
+        : status === 'changes_requested'
+          ? 'Requested changes.'
+          : `Status set to ${STATUS_LABELS[status]}.`,
+      status === 'approved' ? 'success' : 'neutral'
+    );
+  };
+
+  const handleDeleteVisual = async (visual: VisualDoc) => {
+    if (!activeBrand) return;
+    await deleteVisual(activeBrand.id, visual);
+    setVisuals((prev) => prev.filter((v) => v.id !== visual.id));
+    if (selectedVisualId === visual.id) setSelectedVisualId(null);
+    pushToast(`Removed ${visual.type}.`, 'neutral');
+  };
+
+  const openUpload = (type: VisualType = 'post', date?: string) => {
+    setUploadDefaultType(type);
+    setUploadDefaultDate(date);
+    setUploadOpen(true);
+  };
+
+  const copyCaption = async (visual: VisualDoc) => {
+    const text = [visual.caption, visual.hashtags].filter(Boolean).join('\n\n');
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopiedId(visual.id);
+      setTimeout(() => setCopiedId(null), 1600);
+    } catch {
+      pushToast('Clipboard unavailable in this browser context.', 'error');
+    }
+  };
+
+  const selectBrandTab = useCallback(
+    (brandId: string) => {
+      if (brandId === activeBrandId) return;
+      setActiveBrandId(brandId);
+      setVisuals([]);
+      setVisualsLoading(true);
+      setSelectedVisualId(null);
+      setStoryViewerIndex(null);
+    },
+    [activeBrandId]
+  );
+
+  const handleSignOut = async () => {
+    setBrands([]);
+    setVisuals([]);
+    setActiveBrandId(null);
+    setSelectedVisualId(null);
+    setStoryViewerIndex(null);
+    await signOutUser();
+  };
+
+  // Auth loading state
+  if (!authReady) {
+    return (
+      <div className="flex min-h-screen items-center justify-center bg-[#09090B]">
+        <div className="flex flex-col items-center gap-3">
+          <span className="font-display text-lg font-semibold tracking-tight text-zinc-100">
+            Cadence
+          </span>
+          <div className="h-0.5 w-24 overflow-hidden rounded-full bg-zinc-800">
+            <div className="h-full w-1/2 animate-pulse rounded-full bg-zinc-300" />
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  if (!user) {
+    return (
+      <MotionConfig reducedMotion="user">
+        <AuthLanding />
+      </MotionConfig>
+    );
+  }
+
+  return (
+    <MotionConfig reducedMotion="user">
+      <div className="min-h-screen bg-[#09090B] text-zinc-100">
+        {/* Top Bar Contract: clean 3-zone header */}
+        <header className="sticky top-0 z-30 border-b border-zinc-900 bg-[#09090B]/90 backdrop-blur-md">
+          <div className="mx-auto flex h-14 max-w-[1360px] items-center justify-between gap-8 px-4 sm:px-6 lg:px-10">
+            <button
+              type="button"
+              onClick={() => setViewMode('grid')}
+              className="font-display text-base font-semibold tracking-tight text-zinc-100 whitespace-nowrap shrink-0"
+            >
+              Cadence
+            </button>
+
+            <div className="hidden min-w-0 items-center gap-2 text-xs text-zinc-500 md:flex">
+              <span className="truncate">{user.email}</span>
+              {activeBrand && (
+                <>
+                  <span aria-hidden="true">/</span>
+                  <span className="truncate text-zinc-200">{activeBrand.name}</span>
+                </>
+              )}
+            </div>
+
+            <div className="flex items-center gap-2 shrink-0">
+              {activeBrand && isOwner && (
+                <button
+                  type="button"
+                  onClick={() => openUpload(viewMode === 'stories' ? 'story' : 'post')}
+                  className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-zinc-100 px-3.5 text-xs font-medium text-zinc-950 transition-colors hover:bg-white whitespace-nowrap shrink-0"
+                >
+                  <Upload className="h-3.5 w-3.5" />
+                  <span>Upload</span>
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={handleSignOut}
+                title="Sign out"
+                aria-label="Sign out"
+                className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-zinc-800/80 text-zinc-400 transition-colors hover:border-zinc-700 hover:bg-zinc-900 hover:text-zinc-100 shrink-0"
+              >
+                <LogOut className="h-3.5 w-3.5" />
+              </button>
+            </div>
+          </div>
+
+          {/* Brand Navigation Tabs Bar */}
+          <div className="border-t border-zinc-900/90 bg-[#0B0B0E]">
+            <div className="no-scrollbar mx-auto flex max-w-[1360px] items-center gap-1 overflow-x-auto px-4 sm:px-6 lg:px-10">
+              {brands.map((brand) => {
+                const active = brand.id === activeBrandId;
+                return (
+                  <button
+                    key={brand.id}
+                    type="button"
+                    onClick={() => selectBrandTab(brand.id)}
+                    className={`relative flex items-center gap-2 px-3.5 py-2.5 text-xs font-medium transition-colors whitespace-nowrap shrink-0 ${
+                      active ? 'text-zinc-50' : 'text-zinc-400 hover:text-zinc-200'
+                    }`}
+                  >
+                    <span
+                      className="flex h-5 w-5 shrink-0 items-center justify-center overflow-hidden rounded-full text-[10px] font-semibold text-zinc-950"
+                      style={{ backgroundColor: brand.accentColor }}
+                    >
+                      {brand.avatarUrl ? (
+                        <img
+                          src={brand.avatarUrl}
+                          alt=""
+                          referrerPolicy="no-referrer"
+                          className="h-full w-full object-cover"
+                        />
+                      ) : (
+                        getInitials(brand.name).slice(0, 1)
+                      )}
+                    </span>
+                    <span className="max-w-[140px] truncate">{brand.name}</span>
+                    {active && (
+                      <motion.span
+                        layoutId="active-brand-underline"
+                        transition={{ type: 'spring', stiffness: 420, damping: 36 }}
+                        className="absolute inset-x-0 bottom-0 h-0.5 bg-zinc-100"
+                      />
+                    )}
+                  </button>
+                );
+              })}
+
+              <button
+                type="button"
+                onClick={() => {
+                  setBrandModalMode('create');
+                  setBrandModalOpen(true);
+                }}
+                className="inline-flex items-center gap-1.5 px-3 py-2.5 text-xs font-medium text-zinc-400 transition-colors hover:text-zinc-100 whitespace-nowrap shrink-0"
+              >
+                <Plus className="h-3.5 w-3.5" />
+                Add Brand
+              </button>
+            </div>
+          </div>
+        </header>
+
+        {/* Main Content Viewport */}
+        <main className="mx-auto max-w-[1200px] px-4 py-8 sm:px-6 lg:px-10">
+          {loadError && (
+            <div className="mb-6 rounded-lg border border-rose-500/20 bg-rose-500/10 px-4 py-3 text-xs text-rose-300">
+              {loadError}
+            </div>
+          )}
+
+          {brandsLoading && brands.length === 0 ? (
+            <div className="space-y-8">
+              <div className="flex items-center gap-6">
+                <div className="h-20 w-20 animate-pulse rounded-full bg-zinc-900" />
+                <div className="space-y-2.5">
+                  <div className="h-5 w-44 animate-pulse rounded bg-zinc-900" />
+                  <div className="h-3.5 w-72 animate-pulse rounded bg-zinc-900" />
+                </div>
+              </div>
+              <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-3">
+                {Array.from({ length: 6 }).map((_, i) => (
+                  <div key={i} className="aspect-[4/5] animate-pulse rounded bg-zinc-900" />
+                ))}
+              </div>
+            </div>
+          ) : !activeBrand ? (
+            /* Empty State: No brands yet */
+            <motion.div
+              initial={{ opacity: 0, y: 14 }}
+              animate={{ opacity: 1, y: 0 }}
+              transition={{ duration: 0.35, ease: [0.16, 1, 0.3, 1] }}
+              className="mx-auto mt-10 max-w-2xl rounded-2xl border border-zinc-800/80 bg-[#101014] p-8 text-center sm:p-12"
+            >
+              <div className="mx-auto mb-5 grid w-48 grid-cols-3 gap-1.5">
+                {['/images/sample_post_perfume.jpg', '/images/sample_post_botanical.jpg', '/images/sample_post_atelier.jpg'].map((src) => (
+                  <div key={src} className="aspect-[4/5] overflow-hidden rounded bg-zinc-900 opacity-85">
+                    <img src={src} alt="" referrerPolicy="no-referrer" className="h-full w-full object-cover" />
+                  </div>
+                ))}
+              </div>
+              <h1 className="font-display text-2xl font-semibold tracking-tight text-zinc-50 [text-wrap:balance]">
+                Add your first brand to begin planning
+              </h1>
+              <p className="mx-auto mt-3 max-w-md text-sm leading-relaxed text-zinc-400">
+                Each brand gets its own tab, Instagram grid preview, story reel, posting calendar, and stakeholder approval flow stored in Firebase.
+              </p>
+              <div className="mt-7 flex flex-col items-center justify-center gap-3 sm:flex-row">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setBrandModalMode('create');
+                    setBrandModalOpen(true);
+                  }}
+                  className="inline-flex h-10 items-center gap-2 rounded-lg bg-zinc-100 px-5 text-xs font-medium text-zinc-950 transition-colors hover:bg-white whitespace-nowrap"
+                >
+                  <Plus className="h-3.5 w-3.5" />
+                  Add Brand
+                </button>
+                <button
+                  type="button"
+                  onClick={handleSeedSample}
+                  disabled={seeding}
+                  className="inline-flex h-10 items-center gap-2 rounded-lg border border-zinc-800 bg-zinc-900/70 px-5 text-xs font-medium text-zinc-200 transition-colors hover:border-zinc-700 hover:bg-zinc-900 disabled:opacity-60 whitespace-nowrap"
+                >
+                  <Sparkles className="h-3.5 w-3.5 text-amber-300" />
+                  {seeding ? 'Creating sample…' : 'Load sample brand'}
+                </button>
+              </div>
+            </motion.div>
+          ) : (
+            <AnimatePresence mode="wait">
+              <motion.div
+                key={activeBrand.id}
+                initial={{ opacity: 0, y: 8 }}
+                animate={{ opacity: 1, y: 0 }}
+                exit={{ opacity: 0, y: -6 }}
+                transition={{ duration: 0.22, ease: [0.16, 1, 0.3, 1] }}
+                className="space-y-8"
+              >
+                {/* Instagram Profile Header */}
+                <section className="flex flex-col gap-6 border-b border-zinc-900 pb-8 md:flex-row md:items-start md:justify-between">
+                  <div className="flex items-start gap-5 sm:gap-7">
+                    <div
+                      className="flex h-20 w-20 shrink-0 items-center justify-center overflow-hidden rounded-full text-xl font-semibold text-zinc-950 ring-2 ring-offset-4 ring-offset-[#09090B] sm:h-24 sm:w-24"
+                      style={{
+                        backgroundColor: activeBrand.avatarUrl ? '#18181b' : activeBrand.accentColor,
+                        boxShadow: `0 0 0 2px ${activeBrand.accentColor}90`,
+                      }}
+                    >
+                      {activeBrand.avatarUrl ? (
+                        <img
+                          src={activeBrand.avatarUrl}
+                          alt={activeBrand.name}
+                          referrerPolicy="no-referrer"
+                          className="h-full w-full object-cover"
+                        />
+                      ) : (
+                        getInitials(activeBrand.name)
+                      )}
+                    </div>
+
+                    <div className="min-w-0 space-y-2.5">
+                      <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
+                        <h1 className="font-display text-xl font-semibold tracking-tight text-zinc-50 sm:text-2xl">
+                          {activeBrand.name}
+                        </h1>
+                        <span className="text-sm text-zinc-400">@{activeBrand.handle}</span>
+                      </div>
+
+                      <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-zinc-400 font-mono-tabular">
+                        <span>
+                          <strong className="font-semibold text-zinc-100">{stats.posts}</strong> posts
+                        </span>
+                        <span>
+                          <strong className="font-semibold text-zinc-100">{stats.stories}</strong> stories
+                        </span>
+                        {activeBrand.followersLabel && (
+                          <span>
+                            <strong className="font-semibold text-zinc-100">
+                              {activeBrand.followersLabel}
+                            </strong>{' '}
+                            followers
+                          </span>
+                        )}
+                        <span aria-hidden="true" className="text-zinc-800">
+                          |
+                        </span>
+                        <span className="text-emerald-400">{stats.approved} approved</span>
+                        <span className="text-amber-400">{stats.pending} pending</span>
+                        {stats.changes > 0 && (
+                          <span className="text-rose-400">{stats.changes} changes</span>
+                        )}
+                      </div>
+
+                      {activeBrand.category && (
+                        <p className="text-xs font-medium text-zinc-500">
+                          {activeBrand.category}
+                          {!isOwner ? ' · Reviewer access' : ''}
+                        </p>
+                      )}
+
+                      {activeBrand.bio && (
+                        <p className="max-w-xl text-sm leading-relaxed text-zinc-300">
+                          {activeBrand.bio}
+                        </p>
+                      )}
+                    </div>
+                  </div>
+
+                  {/* Brand Actions */}
+                  <div className="flex flex-wrap items-center gap-2 shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => setShareOpen(true)}
+                      className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-zinc-800 bg-[#121216] px-3.5 text-xs font-medium text-zinc-200 transition-colors hover:border-zinc-700 hover:bg-zinc-900 whitespace-nowrap"
+                    >
+                      <Share2 className="h-3.5 w-3.5" />
+                      Share
+                    </button>
+                    {isOwner && (
+                      <>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setBrandModalMode('edit');
+                            setBrandModalOpen(true);
+                          }}
+                          className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-zinc-800 bg-[#121216] px-3.5 text-xs font-medium text-zinc-200 transition-colors hover:border-zinc-700 hover:bg-zinc-900 whitespace-nowrap"
+                        >
+                          <Settings2 className="h-3.5 w-3.5" />
+                          Edit
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => openUpload('post')}
+                          className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-zinc-100 px-3.5 text-xs font-medium text-zinc-950 transition-colors hover:bg-white whitespace-nowrap"
+                        >
+                          <Plus className="h-3.5 w-3.5" />
+                          Add Visual
+                        </button>
+                      </>
+                    )}
+                  </div>
+                </section>
+
+                {/* Instagram Story Highlights Strip */}
+                {(storyVisuals.length > 0 || isOwner) && (
+                  <section aria-label="Planned Instagram Stories">
+                    <div className="no-scrollbar flex items-start gap-5 overflow-x-auto pb-1">
+                      {isOwner && (
+                        <button
+                          type="button"
+                          onClick={() => openUpload('story')}
+                          className="group flex w-16 shrink-0 flex-col items-center gap-2 text-center"
+                        >
+                          <span className="flex h-16 w-16 items-center justify-center rounded-full border border-dashed border-zinc-700 bg-zinc-900/60 text-zinc-400 transition-colors group-hover:border-zinc-400 group-hover:text-zinc-100">
+                            <Plus className="h-5 w-5" />
+                          </span>
+                          <span className="w-full truncate text-[11px] text-zinc-400 group-hover:text-zinc-200">
+                            New Story
+                          </span>
+                        </button>
+                      )}
+
+                      {storyVisuals.map((story, idx) => (
+                        <button
+                          key={story.id}
+                          type="button"
+                          onClick={() => setStoryViewerIndex(idx)}
+                          className="group flex w-16 shrink-0 flex-col items-center gap-2 text-center"
+                        >
+                          <span
+                            className={`rounded-full bg-gradient-to-tr p-[2.5px] transition-transform duration-200 group-hover:scale-105 ${STATUS_RING_CLASSES[story.status]}`}
+                          >
+                            <span className="block h-[59px] w-[59px] overflow-hidden rounded-full border-2 border-[#09090B] bg-zinc-900">
+                              <MediaImage
+                                brandId={activeBrand.id}
+                                mediaSource={story.mediaSource}
+                                mediaId={story.mediaId}
+                                mediaUrl={story.mediaUrl}
+                                alt={story.title || 'Story preview'}
+                                className="h-full w-full object-cover"
+                              />
+                            </span>
+                          </span>
+                          <div className="w-full space-y-0.5">
+                            <p className="truncate text-[11px] font-medium text-zinc-200">
+                              {story.title || formatDisplayDate(story.postingDate)}
+                            </p>
+                            <p className={`text-[10px] ${STATUS_TEXT_CLASSES[story.status]}`}>
+                              {STATUS_LABELS[story.status]}
+                            </p>
+                          </div>
+                        </button>
+                      ))}
+                    </div>
+                  </section>
+                )}
+
+                {/* Toolbar: View Switcher, Filters, Search */}
+                <section className="flex flex-col gap-3 border-b border-zinc-900 pb-4 lg:flex-row lg:items-center lg:justify-between">
+                  {/* View Mode Switcher */}
+                  <div className="flex items-center gap-1 self-start rounded-lg bg-[#121216] p-1 border border-zinc-800/80">
+                    {(
+                      [
+                        { id: 'grid', label: 'Grid', icon: Grid3X3 },
+                        { id: 'feed', label: 'Feed', icon: Rows3 },
+                        { id: 'stories', label: 'Stories', icon: Smartphone },
+                        { id: 'calendar', label: 'Calendar', icon: CalendarIcon },
+                      ] as const
+                    ).map((tab) => {
+                      const Icon = tab.icon;
+                      const active = viewMode === tab.id;
+                      return (
+                        <button
+                          key={tab.id}
+                          type="button"
+                          onClick={() => setViewMode(tab.id)}
+                          className={`relative inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-medium transition-colors whitespace-nowrap ${
+                            active ? 'text-zinc-950' : 'text-zinc-400 hover:text-zinc-100'
+                          }`}
+                        >
+                          {active && (
+                            <motion.span
+                              layoutId="view-switcher-pill"
+                              transition={{ type: 'spring', stiffness: 420, damping: 36 }}
+                              className="absolute inset-0 rounded-md bg-zinc-100"
+                            />
+                          )}
+                          <Icon className="relative z-10 h-3.5 w-3.5" />
+                          <span className="relative z-10">{tab.label}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+
+                  {/* Filters & Search */}
+                  <div className="flex flex-wrap items-center gap-3">
+                    <div className="flex items-center gap-1 text-xs">
+                      {(
+                        [
+                          { id: 'all', label: 'All' },
+                          { id: 'pending', label: 'Pending' },
+                          { id: 'approved', label: 'Approved' },
+                          { id: 'changes_requested', label: 'Changes' },
+                          { id: 'draft', label: 'Draft' },
+                        ] as const
+                      ).map((f) => {
+                        const active = statusFilter === f.id;
+                        return (
+                          <button
+                            key={f.id}
+                            type="button"
+                            onClick={() => setStatusFilter(f.id)}
+                            className={`rounded-md px-2.5 py-1 text-xs font-medium transition-colors whitespace-nowrap ${
+                              active
+                                ? 'bg-zinc-800 text-zinc-100'
+                                : 'text-zinc-500 hover:text-zinc-300'
+                            }`}
+                          >
+                            {f.label}
+                          </button>
+                        );
+                      })}
+                    </div>
+
+                    {viewMode === 'grid' && (
+                      <div className="hidden items-center gap-0.5 rounded-md border border-zinc-800/80 bg-[#121216] p-0.5 sm:flex">
+                        {(['4:5', '1:1'] as const).map((ratio) => (
+                          <button
+                            key={ratio}
+                            type="button"
+                            onClick={() => setGridRatio(ratio)}
+                            className={`rounded px-2 py-1 font-mono-tabular text-[11px] font-medium transition-colors ${
+                              gridRatio === ratio
+                                ? 'bg-zinc-800 text-zinc-100'
+                                : 'text-zinc-500 hover:text-zinc-300'
+                            }`}
+                          >
+                            {ratio}
+                          </button>
+                        ))}
+                      </div>
+                    )}
+
+                    <div className="relative flex-1 sm:w-48 sm:flex-none">
+                      <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-zinc-500" />
+                      <input
+                        type="search"
+                        value={searchQuery}
+                        onChange={(e) => setSearchQuery(e.target.value)}
+                        placeholder="Search captions…"
+                        aria-label="Search visuals"
+                        className="h-8 w-full rounded-lg border border-zinc-800/80 bg-[#121216] pl-8 pr-3 text-xs text-zinc-100 placeholder:text-zinc-500 focus:border-zinc-600 focus:outline-none"
+                      />
+                    </div>
+                  </div>
+                </section>
+
+                {/* Main View Body */}
+                {visualsLoading ? (
+                  <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-3">
+                    {Array.from({ length: 6 }).map((_, i) => (
+                      <div
+                        key={i}
+                        className={`${gridRatio === '1:1' ? 'aspect-square' : 'aspect-[4/5]'} animate-pulse rounded bg-zinc-900`}
+                      />
+                    ))}
+                  </div>
+                ) : viewMode === 'calendar' ? (
+                  <CalendarView
+                    brand={activeBrand}
+                    visuals={filteredVisuals}
+                    isOwner={isOwner}
+                    onSelectVisual={(v) => setSelectedVisualId(v.id)}
+                    onQuickAddDate={(iso) => openUpload('post', iso)}
+                  />
+                ) : viewMode === 'stories' ? (
+                  filteredStoryVisuals.length === 0 ? (
+                    <div className="rounded-xl border border-dashed border-zinc-800 bg-[#0E0E12] px-6 py-16 text-center">
+                      <p className="font-display text-sm font-semibold text-zinc-200">
+                        No stories planned yet
+                      </p>
+                      <p className="mt-1.5 text-xs text-zinc-500">
+                        Upload vertical 9:16 story frames to preview them with stakeholders.
+                      </p>
+                      {isOwner && (
+                        <button
+                          type="button"
+                          onClick={() => openUpload('story')}
+                          className="mt-5 inline-flex items-center gap-1.5 rounded-lg bg-zinc-100 px-4 py-2 text-xs font-medium text-zinc-950 hover:bg-white"
+                        >
+                          <Plus className="h-3.5 w-3.5" />
+                          Upload Story
+                        </button>
+                      )}
+                    </div>
+                  ) : (
+                    <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-4">
+                      {filteredStoryVisuals.map((story) => {
+                        const viewerIdx = storyVisuals.findIndex((s) => s.id === story.id);
+                        return (
+                          <motion.div
+                            layout
+                            key={story.id}
+                            className="group relative flex flex-col overflow-hidden rounded-xl border border-zinc-800/80 bg-[#101014]"
+                          >
+                            <button
+                              type="button"
+                              onClick={() => setStoryViewerIndex(viewerIdx >= 0 ? viewerIdx : 0)}
+                              className="relative aspect-[9/16] w-full overflow-hidden bg-zinc-950 text-left"
+                            >
+                              <MediaImage
+                                brandId={activeBrand.id}
+                                mediaSource={story.mediaSource}
+                                mediaId={story.mediaId}
+                                mediaUrl={story.mediaUrl}
+                                alt={story.title || 'Story frame'}
+                                className="h-full w-full object-cover transition-transform duration-500 group-hover:scale-[1.03]"
+                              />
+                              <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/85 via-black/35 to-transparent p-3 pt-10">
+                                <p className="font-mono-tabular text-[11px] text-zinc-200">
+                                  {formatDisplayDate(story.postingDate)} · {story.postingTime}
+                                </p>
+                                {story.title && (
+                                  <p className="mt-0.5 truncate text-xs font-semibold text-white">
+                                    {story.title}
+                                  </p>
+                                )}
+                              </div>
+                            </button>
+
+                            <div className="flex items-center justify-between gap-2 px-3 py-2.5">
+                              <span
+                                className={`inline-flex items-center gap-1 text-[11px] font-medium ${STATUS_TEXT_CLASSES[story.status]}`}
+                              >
+                                <StatusIcon status={story.status} className="h-3 w-3" />
+                                {STATUS_LABELS[story.status]}
+                              </span>
+                              <div className="flex items-center gap-1">
+                                <button
+                                  type="button"
+                                  onClick={() => handleUpdateApproval(story.id, 'approved')}
+                                  className={`rounded px-2 py-1 text-[11px] font-medium transition-colors ${
+                                    story.status === 'approved'
+                                      ? 'bg-emerald-500/20 text-emerald-300'
+                                      : 'text-zinc-400 hover:bg-zinc-800 hover:text-zinc-100'
+                                  }`}
+                                >
+                                  {story.status === 'approved' ? 'Approved' : 'Approve'}
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => setSelectedVisualId(story.id)}
+                                  className="rounded px-2 py-1 text-[11px] text-zinc-400 hover:bg-zinc-800 hover:text-zinc-100"
+                                >
+                                  Details
+                                </button>
+                              </div>
+                            </div>
+                          </motion.div>
+                        );
+                      })}
+                    </div>
+                  )
+                ) : viewMode === 'feed' ? (
+                  postVisuals.length === 0 ? (
+                    <div className="rounded-xl border border-dashed border-zinc-800 bg-[#0E0E12] px-6 py-16 text-center">
+                      <p className="font-display text-sm font-semibold text-zinc-200">
+                        No posts match this view
+                      </p>
+                      <p className="mt-1.5 text-xs text-zinc-500">
+                        Adjust your filter or upload a new Instagram post.
+                      </p>
+                      {isOwner && (
+                        <button
+                          type="button"
+                          onClick={() => openUpload('post')}
+                          className="mt-5 inline-flex items-center gap-1.5 rounded-lg bg-zinc-100 px-4 py-2 text-xs font-medium text-zinc-950 hover:bg-white"
+                        >
+                          <Plus className="h-3.5 w-3.5" />
+                          Upload Post
+                        </button>
+                      )}
+                    </div>
+                  ) : (
+                    <div className="mx-auto flex max-w-[500px] flex-col gap-8">
+                      {postVisuals.map((post) => (
+                        <article
+                          key={post.id}
+                          className="overflow-hidden rounded-xl border border-zinc-800/80 bg-[#101014]"
+                        >
+                          {/* IG Post Header */}
+                          <div className="flex items-center justify-between gap-3 px-4 py-3">
+                            <div className="flex min-w-0 items-center gap-2.5">
+                              <span
+                                className="flex h-8 w-8 shrink-0 items-center justify-center overflow-hidden rounded-full text-xs font-semibold text-zinc-950"
+                                style={{ backgroundColor: activeBrand.accentColor }}
+                              >
+                                {activeBrand.avatarUrl ? (
+                                  <img
+                                    src={activeBrand.avatarUrl}
+                                    alt={activeBrand.name}
+                                    referrerPolicy="no-referrer"
+                                    className="h-full w-full object-cover"
+                                  />
+                                ) : (
+                                  getInitials(activeBrand.name).slice(0, 1)
+                                )}
+                              </span>
+                              <div className="min-w-0">
+                                <p className="truncate text-xs font-semibold text-zinc-100">
+                                  @{activeBrand.handle}
+                                </p>
+                                <p className="font-mono-tabular text-[11px] text-zinc-500">
+                                  {formatDisplayDate(post.postingDate)} · {post.postingTime}
+                                </p>
+                              </div>
+                            </div>
+                            <span
+                              className={`inline-flex items-center gap-1 text-[11px] font-medium ${STATUS_TEXT_CLASSES[post.status]}`}
+                            >
+                              <StatusIcon status={post.status} className="h-3.5 w-3.5" />
+                              {STATUS_LABELS[post.status]}
+                            </span>
+                          </div>
+
+                          {/* Image */}
+                          <button
+                            type="button"
+                            onClick={() => setSelectedVisualId(post.id)}
+                            className={`block w-full overflow-hidden bg-zinc-950 ${
+                              post.aspectRatio === '1:1' ? 'aspect-square' : 'aspect-[4/5]'
+                            }`}
+                          >
+                            <MediaImage
+                              brandId={activeBrand.id}
+                              mediaSource={post.mediaSource}
+                              mediaId={post.mediaId}
+                              mediaUrl={post.mediaUrl}
+                              alt={post.title || post.caption || activeBrand.name}
+                              className="h-full w-full object-cover"
+                            />
+                          </button>
+
+                          {/* Caption & Actions */}
+                          <div className="space-y-3 px-4 py-4">
+                            <p className="whitespace-pre-wrap text-sm leading-relaxed text-zinc-200">
+                              <span className="mr-1.5 font-semibold text-zinc-50">
+                                {activeBrand.handle}
+                              </span>
+                              {post.caption || (
+                                <span className="text-zinc-500">No caption added yet.</span>
+                              )}
+                            </p>
+                            {post.hashtags && (
+                              <p className="text-xs leading-relaxed text-zinc-400">
+                                {post.hashtags}
+                              </p>
+                            )}
+                            {post.reviewNote && (
+                              <div className="rounded-lg border border-zinc-800 bg-[#0A0A0D] px-3 py-2 text-xs text-zinc-300">
+                                <span className="font-medium text-zinc-500">
+                                  Note ({post.reviewedBy || 'Reviewer'}):{' '}
+                                </span>
+                                {post.reviewNote}
+                              </div>
+                            )}
+
+                            <div className="flex flex-wrap items-center justify-between gap-2 border-t border-zinc-800/80 pt-3">
+                              <div className="flex items-center gap-2">
+                                <button
+                                  type="button"
+                                  onClick={() => handleUpdateApproval(post.id, 'approved')}
+                                  className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-medium transition-colors whitespace-nowrap ${
+                                    post.status === 'approved'
+                                      ? 'bg-emerald-500 text-zinc-950'
+                                      : 'border border-emerald-500/30 bg-emerald-500/10 text-emerald-300 hover:bg-emerald-500/20'
+                                  }`}
+                                >
+                                  <CheckCircle2 className="h-3.5 w-3.5" />
+                                  {post.status === 'approved' ? 'Approved' : 'Approve'}
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => handleUpdateApproval(post.id, 'changes_requested')}
+                                  className="inline-flex items-center gap-1.5 rounded-lg border border-zinc-800 px-3 py-1.5 text-xs font-medium text-zinc-300 transition-colors hover:border-zinc-700 hover:bg-zinc-900 whitespace-nowrap"
+                                >
+                                  Changes
+                                </button>
+                              </div>
+                              <div className="flex items-center gap-1">
+                                <button
+                                  type="button"
+                                  onClick={() => copyCaption(post)}
+                                  className="rounded-lg p-1.5 text-zinc-400 transition-colors hover:bg-zinc-800 hover:text-zinc-100"
+                                  aria-label="Copy caption"
+                                >
+                                  {copiedId === post.id ? (
+                                    <Check className="h-3.5 w-3.5 text-emerald-400" />
+                                  ) : (
+                                    <Copy className="h-3.5 w-3.5" />
+                                  )}
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => setSelectedVisualId(post.id)}
+                                  className="rounded-lg px-2.5 py-1.5 text-xs font-medium text-zinc-400 hover:bg-zinc-800 hover:text-zinc-100"
+                                >
+                                  Open
+                                </button>
+                              </div>
+                            </div>
+                          </div>
+                        </article>
+                      ))}
+                    </div>
+                  )
+                ) : (
+                  /* Default: Authentic 3-column Instagram Profile Grid */
+                  postVisuals.length === 0 ? (
+                    <div className="rounded-xl border border-dashed border-zinc-800 bg-[#0E0E12] px-6 py-20 text-center">
+                      <p className="font-display text-sm font-semibold text-zinc-200">
+                        {visuals.length === 0
+                          ? `Start building ${activeBrand.name}’s grid`
+                          : 'No posts match your current filter'}
+                      </p>
+                      <p className="mx-auto mt-1.5 max-w-sm text-xs leading-relaxed text-zinc-500">
+                        {visuals.length === 0
+                          ? 'Upload posts and stories with posting dates and captions. Everything is saved in Firebase for your team and stakeholders.'
+                          : 'Try clearing the search query or selecting All statuses.'}
+                      </p>
+                      {isOwner && visuals.length === 0 && (
+                        <div className="mt-5 flex items-center justify-center gap-2.5">
+                          <button
+                            type="button"
+                            onClick={() => openUpload('post')}
+                            className="inline-flex items-center gap-1.5 rounded-lg bg-zinc-100 px-4 py-2 text-xs font-medium text-zinc-950 transition-colors hover:bg-white"
+                          >
+                            <Plus className="h-3.5 w-3.5" />
+                            Upload Post
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => openUpload('story')}
+                            className="inline-flex items-center gap-1.5 rounded-lg border border-zinc-800 bg-zinc-900 px-4 py-2 text-xs font-medium text-zinc-200 transition-colors hover:bg-zinc-800"
+                          >
+                            Upload Story
+                          </button>
+                        </div>
+                      )}
+                    </div>
+                  ) : (
+                    <div className="grid grid-cols-2 gap-1 sm:grid-cols-3 sm:gap-1.5">
+                      {postVisuals.map((post) => (
+                        <motion.div
+                          layout
+                          key={post.id}
+                          initial={{ opacity: 0 }}
+                          animate={{ opacity: 1 }}
+                          transition={{ duration: 0.22 }}
+                          className={`group relative overflow-hidden bg-zinc-950 ${
+                            gridRatio === '1:1' ? 'aspect-square' : 'aspect-[4/5]'
+                          }`}
+                        >
+                          <button
+                            type="button"
+                            onClick={() => setSelectedVisualId(post.id)}
+                            className="block h-full w-full text-left focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-zinc-100"
+                            aria-label={`Inspect ${post.title || 'post'} scheduled ${post.postingDate}`}
+                          >
+                            <MediaImage
+                              brandId={activeBrand.id}
+                              mediaSource={post.mediaSource}
+                              mediaId={post.mediaId}
+                              mediaUrl={post.mediaUrl}
+                              alt={post.title || post.caption || activeBrand.name}
+                              className="h-full w-full object-cover transition-transform duration-500 ease-out group-hover:scale-[1.03]"
+                            />
+
+                            {/* Resting subtle bottom scrim with date & approval state */}
+                            <div className="pointer-events-none absolute inset-x-0 bottom-0 flex items-center justify-between gap-2 bg-gradient-to-t from-black/80 via-black/35 to-transparent px-3 pb-2.5 pt-10 text-[11px] transition-opacity duration-200 group-hover:opacity-0">
+                              <span className="font-mono-tabular text-zinc-200">
+                                {formatDisplayDate(post.postingDate)}
+                              </span>
+                              <span
+                                className={`inline-flex items-center gap-1 font-medium ${STATUS_TEXT_CLASSES[post.status]}`}
+                              >
+                                <StatusIcon status={post.status} className="h-3 w-3" />
+                                <span className="hidden sm:inline">
+                                  {STATUS_LABELS[post.status]}
+                                </span>
+                              </span>
+                            </div>
+                          </button>
+
+                          {/* Hover Quick Review Scrim */}
+                          <div className="pointer-events-none absolute inset-0 flex flex-col justify-between bg-black/65 p-3.5 opacity-0 transition-opacity duration-200 group-hover:opacity-100 group-focus-within:opacity-100">
+                            <div className="flex items-start justify-between gap-2">
+                              <span className="font-mono-tabular text-[11px] text-zinc-200">
+                                {formatDisplayDate(post.postingDate)} · {post.postingTime}
+                              </span>
+                              <span
+                                className={`inline-flex items-center gap-1 text-[11px] font-medium ${STATUS_TEXT_CLASSES[post.status]}`}
+                              >
+                                <StatusIcon status={post.status} className="h-3 w-3" />
+                                {STATUS_LABELS[post.status]}
+                              </span>
+                            </div>
+
+                            <div className="space-y-2.5">
+                              <p
+                                onClick={() => setSelectedVisualId(post.id)}
+                                className="pointer-events-auto line-clamp-3 cursor-pointer text-xs leading-relaxed text-zinc-100"
+                              >
+                                {post.caption || post.title || 'Click to add caption or review.'}
+                              </p>
+                              <div className="pointer-events-auto flex items-center gap-1.5">
+                                <button
+                                  type="button"
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    handleUpdateApproval(
+                                      post.id,
+                                      post.status === 'approved' ? 'pending' : 'approved'
+                                    );
+                                  }}
+                                  className={`inline-flex flex-1 items-center justify-center gap-1 rounded-md px-2.5 py-1.5 text-[11px] font-medium transition-colors whitespace-nowrap ${
+                                    post.status === 'approved'
+                                      ? 'bg-emerald-500 text-zinc-950'
+                                      : 'bg-zinc-100 text-zinc-950 hover:bg-white'
+                                  }`}
+                                >
+                                  <CheckCircle2 className="h-3 w-3" />
+                                  {post.status === 'approved' ? 'Approved' : 'Approve'}
+                                </button>
+                                {isOwner && (
+                                  <button
+                                    type="button"
+                                    onClick={(e) => {
+                                      e.stopPropagation();
+                                      handleDeleteVisual(post);
+                                    }}
+                                    className="inline-flex h-7 w-7 items-center justify-center rounded-md bg-zinc-900/90 text-zinc-300 transition-colors hover:bg-rose-600 hover:text-white"
+                                    aria-label="Remove visual"
+                                    title="Remove visual"
+                                  >
+                                    <Trash2 className="h-3.5 w-3.5" />
+                                  </button>
+                                )}
+                              </div>
+                            </div>
+                          </div>
+                        </motion.div>
+                      ))}
+                    </div>
+                  )
+                )}
+              </motion.div>
+            </AnimatePresence>
+          )}
+        </main>
+
+        {/* Modals */}
+        <BrandModal
+          open={brandModalOpen}
+          mode={brandModalMode}
+          initialBrand={brandModalMode === 'edit' ? activeBrand : null}
+          onClose={() => setBrandModalOpen(false)}
+          onSubmit={handleCreateOrEditBrand}
+          onDelete={brandModalMode === 'edit' ? handleDeleteBrand : undefined}
+        />
+
+        <UploadVisualModal
+          open={uploadOpen}
+          brand={activeBrand}
+          userId={user.uid}
+          defaultType={uploadDefaultType}
+          defaultDate={uploadDefaultDate}
+          onClose={() => setUploadOpen(false)}
+          onUploaded={handleUploaded}
+          onToast={pushToast}
+        />
+
+        <VisualDetailModal
+          visual={selectedVisual}
+          brand={activeBrand}
+          isOwner={isOwner}
+          reviewerLabel={reviewerLabel}
+          onClose={() => setSelectedVisualId(null)}
+          onSaveOwnerChanges={handleSaveVisualChanges}
+          onUpdateApproval={handleUpdateApproval}
+          onDelete={handleDeleteVisual}
+          onOpenStoryViewer={(v) => {
+            const idx = storyVisuals.findIndex((s) => s.id === v.id);
+            if (idx >= 0) {
+              setSelectedVisualId(null);
+              setStoryViewerIndex(idx);
+            }
+          }}
+        />
+
+        <StoryViewerModal
+          stories={storyVisuals}
+          activeIndex={storyViewerIndex}
+          brand={activeBrand}
+          onChangeIndex={setStoryViewerIndex}
+          onApprove={(visualId, status) => handleUpdateApproval(visualId, status)}
+          onOpenDetail={(v) => setSelectedVisualId(v.id)}
+        />
+
+        <ShareModal
+          open={shareOpen}
+          brand={activeBrand}
+          isOwner={isOwner}
+          onClose={() => setShareOpen(false)}
+          onUpdateStakeholders={handleUpdateStakeholders}
+        />
+
+        <ToastViewport toasts={toasts} onDismiss={dismissToast} />
+      </div>
+    </MotionConfig>
+  );
+}

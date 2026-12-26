@@ -1,0 +1,296 @@
+{
+  "entities": {
+    "Brand": {
+      "title": "Brand",
+      "description": "An Instagram brand workspace owned by a marketing executive with optional invited stakeholder reviewers.",
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80,
+          "description": "Display name of the brand."
+        },
+        "handle": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40,
+          "pattern": "^[a-zA-Z0-9._]+$",
+          "description": "Instagram handle without the leading @ symbol."
+        },
+        "bio": {
+          "type": "string",
+          "maxLength": 300,
+          "description": "Instagram profile bio text displayed in the profile header."
+        },
+        "category": {
+          "type": "string",
+          "maxLength": 60,
+          "description": "Industry or brand category label."
+        },
+        "accentColor": {
+          "type": "string",
+          "minLength": 4,
+          "maxLength": 9,
+          "pattern": "^#[0-9a-fA-F]{3,8}$",
+          "description": "Hex accent color used for brand monogram fallback and active ring tint."
+        },
+        "avatarUrl": {
+          "type": "string",
+          "maxLength": 500,
+          "description": "Optional HTTPS or local public asset URL for the brand profile avatar."
+        },
+        "followersLabel": {
+          "type": "string",
+          "maxLength": 24,
+          "description": "Optional formatted follower count label shown in Instagram header preview."
+        },
+        "followingLabel": {
+          "type": "string",
+          "maxLength": 24,
+          "description": "Optional formatted following count label shown in Instagram header preview."
+        },
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Firebase Auth UID of the brand creator and owner."
+        },
+        "stakeholderEmails": {
+          "type": "array",
+          "description": "Bounded list (max 20) of verified lowercase stakeholder email addresses granted review and approval access."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the brand was created."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the brand was last updated."
+        }
+      },
+      "required": [
+        "name",
+        "handle",
+        "bio",
+        "category",
+        "accentColor",
+        "avatarUrl",
+        "followersLabel",
+        "followingLabel",
+        "ownerId",
+        "stakeholderEmails",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "Visual": {
+      "title": "Visual",
+      "description": "Metadata for a scheduled Instagram post or story visual awaiting or carrying stakeholder approval.",
+      "type": "object",
+      "properties": {
+        "brandId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Parent brand document ID."
+        },
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Firebase Auth UID of the brand owner."
+        },
+        "type": {
+          "type": "string",
+          "enum": ["post", "story"],
+          "description": "Instagram format: feed post or vertical story."
+        },
+        "title": {
+          "type": "string",
+          "maxLength": 120,
+          "description": "Optional short label used in the calendar and review drawer."
+        },
+        "caption": {
+          "type": "string",
+          "maxLength": 2200,
+          "description": "Post caption or story copy."
+        },
+        "hashtags": {
+          "type": "string",
+          "maxLength": 500,
+          "description": "Optional hashtag block appended below the caption."
+        },
+        "postingDate": {
+          "type": "string",
+          "minLength": 10,
+          "maxLength": 10,
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$",
+          "description": "Planned publishing date in YYYY-MM-DD format."
+        },
+        "postingTime": {
+          "type": "string",
+          "minLength": 5,
+          "maxLength": 5,
+          "pattern": "^[0-9]{2}:[0-9]{2}$",
+          "description": "Planned publishing time in 24-hour HH:MM format."
+        },
+        "aspectRatio": {
+          "type": "string",
+          "enum": ["4:5", "1:1", "9:16"],
+          "description": "Target aspect ratio frame for preview rendering."
+        },
+        "status": {
+          "type": "string",
+          "enum": ["draft", "pending", "approved", "changes_requested"],
+          "description": "Approval workflow state."
+        },
+        "mediaSource": {
+          "type": "string",
+          "enum": ["firestore", "url", "asset"],
+          "description": "Where the visual media bytes are resolved from."
+        },
+        "mediaId": {
+          "type": "string",
+          "maxLength": 128,
+          "description": "Document ID under /brands/{brandId}/media when mediaSource is firestore."
+        },
+        "mediaUrl": {
+          "type": "string",
+          "maxLength": 1000,
+          "description": "Image URL when mediaSource is url or asset; empty when mediaSource is firestore."
+        },
+        "reviewNote": {
+          "type": "string",
+          "maxLength": 600,
+          "description": "Optional stakeholder feedback note."
+        },
+        "reviewedBy": {
+          "type": "string",
+          "maxLength": 120,
+          "description": "Display label or email of the person who last updated approval status."
+        },
+        "reviewedAtIso": {
+          "type": "string",
+          "maxLength": 40,
+          "description": "ISO timestamp string of last approval action."
+        },
+        "orderIndex": {
+          "type": "integer",
+          "description": "Numeric sort priority used to order tiles cleanly."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the visual was uploaded."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the visual was last modified."
+        }
+      },
+      "required": [
+        "brandId",
+        "ownerId",
+        "type",
+        "title",
+        "caption",
+        "hashtags",
+        "postingDate",
+        "postingTime",
+        "aspectRatio",
+        "status",
+        "mediaSource",
+        "mediaId",
+        "mediaUrl",
+        "reviewNote",
+        "reviewedBy",
+        "reviewedAtIso",
+        "orderIndex",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "VisualMedia": {
+      "title": "VisualMedia",
+      "description": "Immutable compressed image payload stored separately from visual metadata to keep list queries and approval updates fast and quota-efficient.",
+      "type": "object",
+      "properties": {
+        "brandId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Parent brand document ID."
+        },
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Firebase Auth UID of the brand owner."
+        },
+        "dataUrl": {
+          "type": "string",
+          "minLength": 30,
+          "maxLength": 850000,
+          "pattern": "^data:image\\/(jpeg|jpg|png|webp);base64,",
+          "description": "Compressed base64 image data URI strictly capped below Firestore's 1MB limit."
+        },
+        "mimeType": {
+          "type": "string",
+          "enum": ["image/jpeg", "image/png", "image/webp"],
+          "description": "MIME type of the compressed image."
+        },
+        "width": {
+          "type": "integer",
+          "description": "Pixel width of the compressed image."
+        },
+        "height": {
+          "type": "integer",
+          "description": "Pixel height of the compressed image."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the media document was created."
+        }
+      },
+      "required": [
+        "brandId",
+        "ownerId",
+        "dataUrl",
+        "mimeType",
+        "width",
+        "height",
+        "createdAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/brands/{brandId}": {
+      "schema": {
+        "$ref": "#/entities/Brand"
+      },
+      "description": "Multi-brand Instagram workspaces owned by a user and optionally shared with invited stakeholders."
+    },
+    "/brands/{brandId}/visuals/{visualId}": {
+      "schema": {
+        "$ref": "#/entities/Visual"
+      },
+      "description": "Compact metadata for planned posts and stories belonging to a brand."
+    },
+    "/brands/{brandId}/media/{mediaId}": {
+      "schema": {
+        "$ref": "#/entities/VisualMedia"
+      },
+      "description": "Immutable compressed image payloads linked to visuals within the brand."
+    }
+  }
+}

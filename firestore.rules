@@ -1,0 +1,398 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // --- Primitive Helpers ---
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() &&
+        request.auth.token.email_verified == true &&
+        request.auth.token.email is string &&
+        request.auth.token.email.size() > 0 &&
+        request.auth.token.email.size() <= 160;
+    }
+
+    function userEmailLower() {
+      return request.auth.token.email.lower();
+    }
+
+    function isValidId(id) {
+      return id is string &&
+        id.size() >= 1 &&
+        id.size() <= 128 &&
+        id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidString(val, minLen, maxLen) {
+      return val is string && val.size() >= minLen && val.size() <= maxLen;
+    }
+
+    function isValidHandle(handle) {
+      return isValidString(handle, 1, 40) && handle.matches('^[a-zA-Z0-9._]+$');
+    }
+
+    function isValidHexColor(color) {
+      return isValidString(color, 4, 9) && color.matches('^#[0-9a-fA-F]{3,8}$');
+    }
+
+    function isValidDateString(dateStr) {
+      return isValidString(dateStr, 10, 10) && dateStr.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$');
+    }
+
+    function isValidTimeString(timeStr) {
+      return isValidString(timeStr, 5, 5) && timeStr.matches('^[0-9]{2}:[0-9]{2}$');
+    }
+
+    function isValidMediaUrl(url) {
+      return isValidString(url, 0, 1000) && (
+        url.size() == 0 ||
+        url.matches('^https://.+') ||
+        url.matches('^/[a-zA-Z0-9_\\-./]+$')
+      );
+    }
+
+    function isValidAvatarUrl(url) {
+      return isValidString(url, 0, 500) && (
+        url.size() == 0 ||
+        url.matches('^https://.+') ||
+        url.matches('^/[a-zA-Z0-9_\\-./]+$')
+      );
+    }
+
+    function isValidStakeholderEmails(emails) {
+      return emails is list &&
+        emails.size() <= 20 &&
+        (emails.size() == 0 || (emails[0] is string && emails[0].size() >= 3 && emails[0].size() <= 160));
+    }
+
+    // --- Entity Validation Blueprints ---
+    function isValidBrand(data) {
+      return data.keys().hasAll([
+          'name',
+          'handle',
+          'bio',
+          'category',
+          'accentColor',
+          'avatarUrl',
+          'followersLabel',
+          'followingLabel',
+          'ownerId',
+          'stakeholderEmails',
+          'createdAt',
+          'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'name',
+          'handle',
+          'bio',
+          'category',
+          'accentColor',
+          'avatarUrl',
+          'followersLabel',
+          'followingLabel',
+          'ownerId',
+          'stakeholderEmails',
+          'createdAt',
+          'updatedAt'
+        ]) &&
+        isValidString(data.name, 1, 80) &&
+        isValidHandle(data.handle) &&
+        isValidString(data.bio, 0, 300) &&
+        isValidString(data.category, 0, 60) &&
+        isValidHexColor(data.accentColor) &&
+        isValidAvatarUrl(data.avatarUrl) &&
+        isValidString(data.followersLabel, 0, 24) &&
+        isValidString(data.followingLabel, 0, 24) &&
+        isValidId(data.ownerId) &&
+        isValidStakeholderEmails(data.stakeholderEmails) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidVisual(data, brandId) {
+      return data.keys().hasAll([
+          'brandId',
+          'ownerId',
+          'type',
+          'title',
+          'caption',
+          'hashtags',
+          'postingDate',
+          'postingTime',
+          'aspectRatio',
+          'status',
+          'mediaSource',
+          'mediaId',
+          'mediaUrl',
+          'reviewNote',
+          'reviewedBy',
+          'reviewedAtIso',
+          'orderIndex',
+          'createdAt',
+          'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'brandId',
+          'ownerId',
+          'type',
+          'title',
+          'caption',
+          'hashtags',
+          'postingDate',
+          'postingTime',
+          'aspectRatio',
+          'status',
+          'mediaSource',
+          'mediaId',
+          'mediaUrl',
+          'reviewNote',
+          'reviewedBy',
+          'reviewedAtIso',
+          'orderIndex',
+          'createdAt',
+          'updatedAt'
+        ]) &&
+        data.brandId == brandId &&
+        isValidId(data.brandId) &&
+        isValidId(data.ownerId) &&
+        data.type in ['post', 'story'] &&
+        isValidString(data.title, 0, 120) &&
+        isValidString(data.caption, 0, 2200) &&
+        isValidString(data.hashtags, 0, 500) &&
+        isValidDateString(data.postingDate) &&
+        isValidTimeString(data.postingTime) &&
+        data.aspectRatio in ['4:5', '1:1', '9:16'] &&
+        data.status in ['draft', 'pending', 'approved', 'changes_requested'] &&
+        data.mediaSource in ['firestore', 'url', 'asset'] &&
+        isValidString(data.mediaId, 0, 128) &&
+        (data.mediaSource != 'firestore' || isValidId(data.mediaId)) &&
+        isValidMediaUrl(data.mediaUrl) &&
+        (data.mediaSource == 'firestore' || data.mediaUrl.size() > 0) &&
+        isValidString(data.reviewNote, 0, 600) &&
+        isValidString(data.reviewedBy, 0, 120) &&
+        isValidString(data.reviewedAtIso, 0, 40) &&
+        data.orderIndex is int &&
+        data.orderIndex >= 0 &&
+        data.orderIndex <= 100000 &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidVisualMedia(data, brandId) {
+      return data.keys().hasAll([
+          'brandId',
+          'ownerId',
+          'dataUrl',
+          'mimeType',
+          'width',
+          'height',
+          'createdAt'
+        ]) &&
+        data.keys().hasOnly([
+          'brandId',
+          'ownerId',
+          'dataUrl',
+          'mimeType',
+          'width',
+          'height',
+          'createdAt'
+        ]) &&
+        data.brandId == brandId &&
+        isValidId(data.brandId) &&
+        isValidId(data.ownerId) &&
+        data.dataUrl is string &&
+        data.dataUrl.size() >= 30 &&
+        data.dataUrl.size() <= 850000 &&
+        data.dataUrl.matches('^data:image/(jpeg|jpg|png|webp);base64,.+') &&
+        data.mimeType in ['image/jpeg', 'image/png', 'image/webp'] &&
+        data.width is int &&
+        data.width >= 1 &&
+        data.width <= 4096 &&
+        data.height is int &&
+        data.height >= 1 &&
+        data.height <= 4096 &&
+        data.createdAt is timestamp;
+    }
+
+    // --- Master Gate Relational Helpers ---
+    function brandDoc(brandId) {
+      return get(/databases/$(database)/documents/brands/$(brandId));
+    }
+
+    function isBrandOwner(brandId) {
+      return isVerifiedUser() &&
+        exists(/databases/$(database)/documents/brands/$(brandId)) &&
+        brandDoc(brandId).data.ownerId == request.auth.uid;
+    }
+
+    function isBrandOwnerAfter(brandId) {
+      return isVerifiedUser() &&
+        existsAfter(/databases/$(database)/documents/brands/$(brandId)) &&
+        getAfter(/databases/$(database)/documents/brands/$(brandId)).data.ownerId == request.auth.uid;
+    }
+
+    function isBrandStakeholder(brandId) {
+      return isVerifiedUser() &&
+        exists(/databases/$(database)/documents/brands/$(brandId)) &&
+        (userEmailLower() in brandDoc(brandId).data.stakeholderEmails);
+    }
+
+    // --- Collections ---
+    match /brands/{brandId} {
+      allow get: if isVerifiedUser() && isValidId(brandId) && (
+        existing().ownerId == request.auth.uid ||
+        (userEmailLower() in existing().stakeholderEmails)
+      );
+
+      allow list: if isVerifiedUser() && (
+        resource.data.ownerId == request.auth.uid ||
+        (userEmailLower() in resource.data.stakeholderEmails)
+      );
+
+      allow create: if isVerifiedUser() &&
+        isValidId(brandId) &&
+        isValidBrand(incoming()) &&
+        incoming().ownerId == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+
+      allow update: if isVerifiedUser() &&
+        isValidId(brandId) &&
+        isValidBrand(incoming()) &&
+        existing().ownerId == request.auth.uid &&
+        incoming().ownerId == existing().ownerId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'name',
+          'handle',
+          'bio',
+          'category',
+          'accentColor',
+          'avatarUrl',
+          'followersLabel',
+          'followingLabel',
+          'stakeholderEmails',
+          'updatedAt'
+        ]);
+
+      allow delete: if isVerifiedUser() &&
+        isValidId(brandId) &&
+        existing().ownerId == request.auth.uid;
+
+      // Subcollection: Compact Visual Metadata
+      match /visuals/{visualId} {
+        allow get: if isVerifiedUser() && isValidId(brandId) && isValidId(visualId) && (
+          isBrandOwner(brandId) || isBrandStakeholder(brandId)
+        );
+
+        allow list: if isVerifiedUser() && (
+          isBrandOwner(brandId) || isBrandStakeholder(brandId)
+        );
+
+        allow create: if isVerifiedUser() &&
+          isValidId(brandId) &&
+          isValidId(visualId) &&
+          isValidVisual(incoming(), brandId) &&
+          incoming().ownerId == request.auth.uid &&
+          incoming().createdAt == request.time &&
+          incoming().updatedAt == request.time &&
+          isBrandOwnerAfter(brandId) &&
+          (
+            incoming().mediaSource != 'firestore' ||
+            existsAfter(/databases/$(database)/documents/brands/$(brandId)/media/$(incoming().mediaId))
+          );
+
+        allow update: if isVerifiedUser() &&
+          isValidId(brandId) &&
+          isValidId(visualId) &&
+          isValidVisual(incoming(), brandId) &&
+          incoming().brandId == existing().brandId &&
+          incoming().ownerId == existing().ownerId &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().updatedAt == request.time &&
+          (
+            // Tier 1: Brand owner can modify all non-immutable planning & approval fields
+            (
+              isBrandOwner(brandId) &&
+              incoming().diff(existing()).affectedKeys().hasOnly([
+                'type',
+                'title',
+                'caption',
+                'hashtags',
+                'postingDate',
+                'postingTime',
+                'aspectRatio',
+                'status',
+                'mediaSource',
+                'mediaId',
+                'mediaUrl',
+                'reviewNote',
+                'reviewedBy',
+                'reviewedAtIso',
+                'orderIndex',
+                'updatedAt'
+              ])
+            ) ||
+            // Tier 2: Invited stakeholder can ONLY update approval status and review note
+            (
+              isBrandStakeholder(brandId) &&
+              incoming().diff(existing()).affectedKeys().hasOnly([
+                'status',
+                'reviewNote',
+                'reviewedBy',
+                'reviewedAtIso',
+                'updatedAt'
+              ])
+            )
+          );
+
+        allow delete: if isVerifiedUser() &&
+          isValidId(brandId) &&
+          isValidId(visualId) &&
+          isBrandOwner(brandId);
+      }
+
+      // Subcollection: Immutable Compressed Image Payloads
+      match /media/{mediaId} {
+        allow get: if isVerifiedUser() && isValidId(brandId) && isValidId(mediaId) && (
+          isBrandOwner(brandId) || isBrandStakeholder(brandId)
+        );
+
+        allow list: if isVerifiedUser() && (
+          isBrandOwner(brandId) || isBrandStakeholder(brandId)
+        );
+
+        allow create: if isVerifiedUser() &&
+          isValidId(brandId) &&
+          isValidId(mediaId) &&
+          isValidVisualMedia(incoming(), brandId) &&
+          incoming().ownerId == request.auth.uid &&
+          incoming().createdAt == request.time &&
+          isBrandOwnerAfter(brandId);
+
+        allow update: if false;
+
+        allow delete: if isVerifiedUser() &&
+          isValidId(brandId) &&
+          isValidId(mediaId) &&
+          isBrandOwner(brandId);
+      }
+    }
+  }
+}
