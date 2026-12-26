@@ -88,8 +88,13 @@ function VisualDetailBody({
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') onClose();
     };
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
     window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
+    return () => {
+      document.body.style.overflow = prevOverflow;
+      window.removeEventListener('keydown', onKey);
+    };
   }, [onClose]);
 
   const handleSave = async () => {
@@ -156,9 +161,18 @@ function VisualDetailBody({
       animate={{ opacity: 1, scale: 1, y: 0 }}
       exit={{ opacity: 0, scale: 0.97, y: 8 }}
       transition={{ duration: 0.2, ease: [0.16, 1, 0.3, 1] }}
-      className="relative z-10 grid max-h-[92vh] w-full max-w-5xl grid-cols-1 overflow-hidden rounded-xl border border-zinc-800 bg-[#121216] shadow-2xl lg:grid-cols-12"
+      className="relative z-10 grid max-h-[92vh] w-full max-w-5xl grid-cols-1 overflow-x-hidden overflow-y-auto overscroll-contain rounded-xl border border-zinc-800 bg-[#121216] shadow-2xl lg:grid-cols-12"
     >
-      <div className="relative flex items-center justify-center bg-[#070709] p-4 sm:p-6 lg:col-span-6">
+      <div className="relative flex items-start justify-center bg-[#070709] p-4 sm:p-6 lg:col-span-6 lg:pt-8">
+        <button
+          type="button"
+          onClick={onClose}
+          className="absolute right-3 top-3 z-20 rounded-full bg-black/70 p-2 text-zinc-200 backdrop-blur-md transition-colors hover:bg-black/90 lg:hidden"
+          aria-label="Close detail view"
+        >
+          <X className="h-4 w-4" />
+        </button>
+
         <div
           className={`relative w-full overflow-hidden rounded-lg bg-zinc-950 ${
             visual.type === 'story'
@@ -181,7 +195,7 @@ function VisualDetailBody({
             <button
               type="button"
               onClick={() => onOpenStoryViewer(visual)}
-              className="absolute right-3 top-3 inline-flex items-center gap-1.5 rounded-lg bg-black/65 px-2.5 py-1.5 text-[11px] font-medium text-zinc-100 backdrop-blur-md transition-colors hover:bg-black/85"
+              className="absolute left-3 top-3 inline-flex items-center gap-1.5 rounded-lg bg-black/65 px-2.5 py-1.5 text-[11px] font-medium text-zinc-100 backdrop-blur-md transition-colors hover:bg-black/85 lg:left-auto lg:right-3"
             >
               <Maximize2 className="h-3 w-3" />
               Preview Story
@@ -190,7 +204,7 @@ function VisualDetailBody({
         </div>
       </div>
 
-      <div className="flex max-h-[92vh] flex-col overflow-y-auto border-t border-zinc-800/80 lg:col-span-6 lg:border-l lg:border-t-0">
+      <div className="flex flex-col border-t border-zinc-800/80 lg:col-span-6 lg:border-l lg:border-t-0">
         <div className="flex items-center justify-between gap-3 border-b border-zinc-800/80 px-6 py-4">
           <div className="flex min-w-0 items-center gap-3">
             <div
