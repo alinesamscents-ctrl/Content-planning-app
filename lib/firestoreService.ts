@@ -281,7 +281,9 @@ export interface CreateVisualInput {
   status: ApprovalStatus;
   mediaSource: MediaSourceType;
   mediaUrl?: string;
+  mediaUrls?: string[];
   compressedImage?: CompressedImageResult;
+  compressedImages?: CompressedImageResult[];
   orderIndex?: number;
 }
 
@@ -298,34 +300,62 @@ export async function createVisual(input: CreateVisualInput): Promise<VisualDoc>
 
   let mediaId = '';
   let mediaUrl = '';
+  let mediaIds: string[] | undefined;
+  let mediaUrls: string[] | undefined;
 
   const batch = writeBatch(db);
   const visualRef = doc(db, 'brands', input.brandId, 'visuals', visualId);
 
   if (input.mediaSource === 'firestore') {
-    if (!input.compressedImage) {
+    const slides =
+      input.compressedImages && input.compressedImages.length > 0
+        ? input.compressedImages.slice(0, LIMITS.CAROUSEL_MAX_SLIDES)
+        : input.compressedImage
+          ? [input.compressedImage]
+          : [];
+    if (slides.length === 0) {
       throw new Error('Missing image data for upload.');
     }
-    mediaId = generateSafeId('media');
-    const mediaRef = doc(db, 'brands', input.brandId, 'media', mediaId);
-    batch.set(mediaRef, {
-      brandId: input.brandId,
-      ownerId: input.ownerId,
-      dataUrl: input.compressedImage.dataUrl,
-      mimeType: input.compressedImage.mimeType,
-      width: Math.max(1, Math.min(4096, Math.round(input.compressedImage.width))),
-      height: Math.max(1, Math.min(4096, Math.round(input.compressedImage.height))),
-      createdAt: serverTimestamp(),
-    });
-    cacheMediaDataUrl(input.brandId, mediaId, input.compressedImage.dataUrl);
+    const createdIds: string[] = [];
+    for (const img of slides) {
+      const slideMediaId = generateSafeId('media');
+      const mediaRef = doc(db, 'brands', input.brandId, 'media', slideMediaId);
+      batch.set(mediaRef, {
+        brandId: input.brandId,
+        ownerId: input.ownerId,
+        dataUrl: img.dataUrl,
+        mimeType: img.mimeType,
+        width: Math.max(1, Math.min(4096, Math.round(img.width))),
+        height: Math.max(1, Math.min(4096, Math.round(img.height))),
+        createdAt: serverTimestamp(),
+      });
+      cacheMediaDataUrl(input.brandId, slideMediaId, img.dataUrl);
+      createdIds.push(slideMediaId);
+    }
+    mediaId = createdIds[0];
+    if (createdIds.length > 1) {
+      mediaIds = createdIds;
+    }
   } else {
-    mediaUrl = sanitizeSafeUrl(input.mediaUrl ?? '', LIMITS.MEDIA_URL_MAX);
-    if (!mediaUrl) {
+    const rawUrls =
+      input.mediaUrls && input.mediaUrls.length > 0
+        ? input.mediaUrls.slice(0, LIMITS.CAROUSEL_MAX_SLIDES)
+        : input.mediaUrl
+          ? [input.mediaUrl]
+          : [];
+    const safeUrls = rawUrls
+      .map((u) => sanitizeSafeUrl(u, LIMITS.MEDIA_URL_MAX))
+      .filter((u) => u.length > 0);
+    if (safeUrls.length === 0) {
       throw new Error('Please provide a valid HTTPS image URL or upload an image file.');
+    }
+    mediaUrl = safeUrls[0];
+    if (safeUrls.length > 1) {
+      mediaUrls = safeUrls;
     }
   }
 
-  const visualPayload = {
+  const visualPayload: Record<string, unknown> = {
     brandId: input.brandId,
     ownerId: input.ownerId,
     type: input.type,
@@ -347,13 +377,38 @@ export async function createVisual(input: CreateVisualInput): Promise<VisualDoc>
     updatedAt: serverTimestamp(),
   };
 
+  if (mediaIds) {
+    visualPayload.mediaIds = mediaIds;
+  }
+  if (mediaUrls) {
+    visualPayload.mediaUrls = mediaUrls;
+  }
+
   batch.set(visualRef, visualPayload);
 
   const path = `brands/${input.brandId}/visuals/${visualId}`;
   try {
     await batch.commit();
     return {
-      ...visualPayload,
+      brandId: input.brandId,
+      ownerId: input.ownerId,
+      type: input.type,
+      title: visualPayload.title as string,
+      caption: visualPayload.caption as string,
+      hashtags: visualPayload.hashtags as string,
+      postingDate,
+      postingTime,
+      aspectRatio: input.aspectRatio,
+      status: input.status,
+      mediaSource: input.mediaSource,
+      mediaId,
+      mediaUrl,
+      ...(mediaIds ? { mediaIds } : {}),
+      ...(mediaUrls ? { mediaUrls } : {}),
+      reviewNote: '',
+      reviewedBy: visualPayload.reviewedBy as string,
+      reviewedAtIso: visualPayload.reviewedAtIso as string,
+      orderIndex,
       id: visualId,
       createdAt: null,
       updatedAt: null,
@@ -449,13 +504,22 @@ export async function updateVisualApproval(
 
 export async function deleteVisual(
   brandId: string,
-  visual: Pick<VisualDoc, 'id' | 'mediaSource' | 'mediaId'>
+  visual: Pick<VisualDoc, 'id' | 'mediaSource' | 'mediaId' | 'mediaIds'>
 ): Promise<void> {
   const batch = writeBatch(db);
   batch.delete(doc(db, 'brands', brandId, 'visuals', visual.id));
-  if (visual.mediaSource === 'firestore' && visual.mediaId) {
-    batch.delete(doc(db, 'brands', brandId, 'media', visual.mediaId));
-    mediaDataUrlCache.delete(`${brandId}/${visual.mediaId}`);
+  if (visual.mediaSource === 'firestore') {
+    const idsToDelete = new Set<string>();
+    if (visual.mediaId) idsToDelete.add(visual.mediaId);
+    if (Array.isArray(visual.mediaIds)) {
+      for (const id of visual.mediaIds) {
+        if (id) idsToDelete.add(id);
+      }
+    }
+    for (const id of idsToDelete) {
+      batch.delete(doc(db, 'brands', brandId, 'media', id));
+      mediaDataUrlCache.delete(`${brandId}/${id}`);
+    }
   }
 
   const path = `brands/${brandId}/visuals/${visual.id}`;

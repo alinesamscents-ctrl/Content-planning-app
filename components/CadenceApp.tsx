@@ -25,6 +25,7 @@ import {
   LogIn,
   ExternalLink,
   X,
+  Layers,
 } from 'lucide-react';
 import { useFirebaseAuth } from './FirebaseProvider';
 import { BrandModal } from './BrandModal';
@@ -33,6 +34,7 @@ import { VisualDetailModal } from './VisualDetailModal';
 import { StoryViewerModal } from './StoryViewerModal';
 import { ShareModal } from './ShareModal';
 import { CalendarView } from './CalendarView';
+import { CarouselFrame } from './CarouselFrame';
 import { MediaImage } from './MediaImage';
 import { ToastViewport, type ToastItem } from './Toast';
 import { FIREBASE_AUTH_SETTINGS_URL } from '@/lib/firebase';
@@ -57,6 +59,7 @@ import {
   formatScheduleLabel,
   getInitials,
   getReadableInk,
+  getVisualSlides,
   hexWithAlpha,
   normalizeHexColor,
   STATUS_LABELS,
@@ -1161,23 +1164,38 @@ export function CadenceApp() {
                             </span>
                           </div>
 
-                          {/* Image */}
-                          <button
-                            type="button"
-                            onClick={() => setSelectedVisualId(post.id)}
-                            className={`block w-full overflow-hidden bg-zinc-950 ${
-                              post.aspectRatio === '1:1' ? 'aspect-square' : 'aspect-[3/4]'
-                            }`}
-                          >
-                            <MediaImage
-                              brandId={activeBrand.id}
-                              mediaSource={post.mediaSource}
-                              mediaId={post.mediaId}
-                              mediaUrl={post.mediaUrl}
-                              alt={post.caption || activeBrand.name}
-                              className="h-full w-full object-cover"
-                            />
-                          </button>
+                          {/* Image / Carousel */}
+                          {(() => {
+                            const postSlides = getVisualSlides(post);
+                            const frameClass = post.aspectRatio === '1:1' ? 'aspect-square' : 'aspect-[3/4]';
+                            if (postSlides.length > 1) {
+                              return (
+                                <CarouselFrame
+                                  brandId={activeBrand.id}
+                                  slides={postSlides}
+                                  alt={post.caption || activeBrand.name}
+                                  onSlideClick={() => setSelectedVisualId(post.id)}
+                                  className={`w-full cursor-pointer ${frameClass}`}
+                                />
+                              );
+                            }
+                            return (
+                              <button
+                                type="button"
+                                onClick={() => setSelectedVisualId(post.id)}
+                                className={`block w-full overflow-hidden bg-zinc-950 ${frameClass}`}
+                              >
+                                <MediaImage
+                                  brandId={activeBrand.id}
+                                  mediaSource={post.mediaSource}
+                                  mediaId={post.mediaId}
+                                  mediaUrl={post.mediaUrl}
+                                  alt={post.caption || activeBrand.name}
+                                  className="h-full w-full object-cover"
+                                />
+                              </button>
+                            );
+                          })()}
 
                           {/* Caption & Actions */}
                           <div className="space-y-3 px-4 py-4">
@@ -1285,7 +1303,10 @@ export function CadenceApp() {
                     </div>
                   ) : (
                     <div className="grid grid-cols-3 gap-0.5 sm:gap-1.5">
-                      {postVisuals.map((post) => (
+                      {postVisuals.map((post) => {
+                        const slideCount = getVisualSlides(post).length;
+                        const isCarousel = slideCount > 1;
+                        return (
                         <motion.div
                           layout
                           key={post.id}
@@ -1300,7 +1321,7 @@ export function CadenceApp() {
                             type="button"
                             onClick={() => setSelectedVisualId(post.id)}
                             className="block h-full w-full text-left focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-zinc-100"
-                            aria-label={`Inspect post${post.postingDate ? ` scheduled ${post.postingDate}` : ''}`}
+                            aria-label={`Inspect ${isCarousel ? `carousel (${slideCount} slides)` : 'post'}${post.postingDate ? ` scheduled ${post.postingDate}` : ''}`}
                           >
                             <MediaImage
                               brandId={activeBrand.id}
@@ -1310,6 +1331,15 @@ export function CadenceApp() {
                               alt={post.caption || activeBrand.name}
                               className="h-full w-full object-cover transition-transform duration-500 ease-out group-hover:scale-[1.03]"
                             />
+
+                            {isCarousel && (
+                              <span
+                                className="pointer-events-none absolute right-2 top-2 inline-flex h-6 w-6 items-center justify-center rounded-full bg-black/55 text-white backdrop-blur-sm transition-opacity duration-200 group-hover:opacity-0"
+                                aria-hidden="true"
+                              >
+                                <Layers className="h-3.5 w-3.5" />
+                              </span>
+                            )}
 
                             {/* Resting subtle bottom scrim with date & approval state */}
                             <div className="pointer-events-none absolute inset-x-0 bottom-0 flex items-center justify-between gap-1 bg-gradient-to-t from-black/80 via-black/35 to-transparent px-2 pb-1.5 pt-6 text-[10px] transition-opacity duration-200 group-hover:opacity-0 sm:gap-2 sm:px-3 sm:pb-2.5 sm:pt-10 sm:text-[11px]">
@@ -1342,6 +1372,12 @@ export function CadenceApp() {
                             </div>
 
                             <div className="space-y-1.5 sm:space-y-2.5">
+                              {isCarousel && (
+                                <p className="inline-flex items-center gap-1 font-mono-tabular text-[10px] text-zinc-300">
+                                  <Layers className="h-3 w-3" />
+                                  {slideCount} slides
+                                </p>
+                              )}
                               <p
                                 onClick={() => setSelectedVisualId(post.id)}
                                 className="pointer-events-auto line-clamp-2 cursor-pointer text-[11px] leading-relaxed text-zinc-100 sm:line-clamp-3 sm:text-xs"
@@ -1385,7 +1421,8 @@ export function CadenceApp() {
                             </div>
                           </div>
                         </motion.div>
-                      ))}
+                        );
+                      })}
                     </div>
                   )
                 )}

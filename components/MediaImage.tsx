@@ -12,6 +12,7 @@ interface MediaImageProps {
   mediaUrl: string;
   alt: string;
   className?: string;
+  draggable?: boolean;
 }
 
 function ImageFallback({ alt }: { alt: string }) {
@@ -27,10 +28,12 @@ function DirectImage({
   src,
   alt,
   className,
+  draggable,
 }: {
   src: string;
   alt: string;
   className: string;
+  draggable?: boolean;
 }) {
   const [failed, setFailed] = useState(false);
   if (failed || !src) return <ImageFallback alt={alt} />;
@@ -38,6 +41,7 @@ function DirectImage({
     <img
       src={src}
       alt={alt}
+      draggable={draggable}
       referrerPolicy="no-referrer"
       onError={() => setFailed(true)}
       className={className}
@@ -50,11 +54,13 @@ function FirestoreImage({
   mediaId,
   alt,
   className,
+  draggable,
 }: {
   brandId: string;
   mediaId: string;
   alt: string;
   className: string;
+  draggable?: boolean;
 }) {
   const [state, setState] = useState<{ src: string | null; failed: boolean }>(() => {
     if (!mediaId) return { src: null, failed: true };
@@ -85,6 +91,7 @@ function FirestoreImage({
     <img
       src={state.src}
       alt={alt}
+      draggable={draggable}
       referrerPolicy="no-referrer"
       onError={() => setState({ src: null, failed: true })}
       className={className}
@@ -99,9 +106,18 @@ export function MediaImage({
   mediaUrl,
   alt,
   className = 'h-full w-full object-cover',
+  draggable,
 }: MediaImageProps) {
   if (mediaSource !== 'firestore') {
-    return <DirectImage key={mediaUrl} src={mediaUrl} alt={alt} className={className} />;
+    return (
+      <DirectImage
+        key={mediaUrl}
+        src={mediaUrl}
+        alt={alt}
+        className={className}
+        draggable={draggable}
+      />
+    );
   }
   return (
     <FirestoreImage
@@ -110,6 +126,7 @@ export function MediaImage({
       mediaId={mediaId}
       alt={alt}
       className={className}
+      draggable={draggable}
     />
   );
 }

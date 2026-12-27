@@ -19,12 +19,14 @@ import {
   AspectRatioType,
   BrandDoc,
   formatScheduleLabel,
+  getVisualSlides,
   LIMITS,
   STATUS_LONG_LABELS,
   STATUS_TEXT_CLASSES,
   VisualDoc,
   VisualType,
 } from '@/lib/types';
+import { CarouselFrame } from './CarouselFrame';
 import { MediaImage } from './MediaImage';
 import type { UpdateVisualDetailsInput } from '@/lib/firestoreService';
 
@@ -81,11 +83,27 @@ function VisualDetailBody({
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const [copiedCaption, setCopiedCaption] = useState(false);
+  const [activeSlideIndex, setActiveSlideIndex] = useState(0);
   const [error, setError] = useState<string | null>(null);
+
+  const slides = getVisualSlides(visual);
+  const isCarousel = slides.length > 1;
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
+      if (e.key === 'Escape') {
+        onClose();
+        return;
+      }
+      const tag = (e.target as HTMLElement | null)?.tagName;
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+      if (slides.length > 1) {
+        if (e.key === 'ArrowRight') {
+          setActiveSlideIndex((prev) => Math.min(slides.length - 1, prev + 1));
+        } else if (e.key === 'ArrowLeft') {
+          setActiveSlideIndex((prev) => Math.max(0, prev - 1));
+        }
+      }
     };
     const prevOverflow = document.body.style.overflow;
     document.body.style.overflow = 'hidden';
@@ -94,7 +112,7 @@ function VisualDetailBody({
       document.body.style.overflow = prevOverflow;
       window.removeEventListener('keydown', onKey);
     };
-  }, [onClose]);
+  }, [onClose, slides.length]);
 
   const handleSave = async () => {
     if (!isOwner) return;
@@ -171,34 +189,52 @@ function VisualDetailBody({
           <X className="h-4 w-4" />
         </button>
 
-        <div
-          className={`relative w-full overflow-hidden rounded-lg bg-zinc-950 ${
-            visual.type === 'story'
-              ? 'aspect-[9/16] max-h-[72vh] max-w-[340px]'
-              : visual.aspectRatio === '1:1'
-                ? 'aspect-square max-h-[72vh]'
-                : 'aspect-[3/4] max-h-[72vh]'
-          }`}
-        >
-          <MediaImage
-            brandId={brand.id}
-            mediaSource={visual.mediaSource}
-            mediaId={visual.mediaId}
-            mediaUrl={visual.mediaUrl}
-            alt={visual.caption || brand.name}
-            className="h-full w-full object-cover"
-          />
+        <div className="flex w-full flex-col items-center">
+          <div
+            className={`relative mx-auto w-full ${
+              visual.type === 'story'
+                ? 'max-w-[340px]'
+                : 'max-w-[460px]'
+            }`}
+          >
+            {isCarousel ? (
+              <CarouselFrame
+                brandId={brand.id}
+                slides={slides}
+                alt={visual.caption || brand.name}
+                activeIndex={activeSlideIndex}
+                onIndexChange={setActiveSlideIndex}
+                showThumbnails
+                className="aspect-[3/4] w-full rounded-lg"
+              />
+            ) : (
+              <div
+                className={`relative w-full overflow-hidden rounded-lg bg-zinc-950 ${
+                  visual.type === 'story' ? 'aspect-[9/16]' : 'aspect-[3/4]'
+                }`}
+              >
+                <MediaImage
+                  brandId={brand.id}
+                  mediaSource={visual.mediaSource}
+                  mediaId={visual.mediaId}
+                  mediaUrl={visual.mediaUrl}
+                  alt={visual.caption || brand.name}
+                  className="h-full w-full object-cover"
+                />
+              </div>
+            )}
 
-          {visual.type === 'story' && onOpenStoryViewer && (
-            <button
-              type="button"
-              onClick={() => onOpenStoryViewer(visual)}
-              className="absolute left-3 top-3 inline-flex items-center gap-1.5 rounded-lg bg-black/65 px-2.5 py-1.5 text-[11px] font-medium text-zinc-100 backdrop-blur-md transition-colors hover:bg-black/85 lg:left-auto lg:right-3"
-            >
-              <Maximize2 className="h-3 w-3" />
-              Preview Story
-            </button>
-          )}
+            {visual.type === 'story' && onOpenStoryViewer && (
+              <button
+                type="button"
+                onClick={() => onOpenStoryViewer(visual)}
+                className="absolute left-3 top-3 inline-flex items-center gap-1.5 rounded-lg bg-black/65 px-2.5 py-1.5 text-[11px] font-medium text-zinc-100 backdrop-blur-md transition-colors hover:bg-black/85 lg:left-auto lg:right-3"
+              >
+                <Maximize2 className="h-3 w-3" />
+                Preview Story
+              </button>
+            )}
+          </div>
         </div>
       </div>
 
@@ -225,7 +261,9 @@ function VisualDetailBody({
                 @{brand.handle}
               </h2>
               <div className="flex items-center gap-1.5 text-[11px] text-zinc-400">
-                <span className="capitalize">{visual.type}</span>
+                <span className="capitalize">
+                  {isCarousel ? `Carousel · ${slides.length} slides` : visual.type}
+                </span>
                 <span aria-hidden="true">·</span>
                 <span className={`inline-flex items-center gap-1 font-medium ${STATUS_TEXT_CLASSES[visual.status]}`}>
                   {visual.status === 'approved' ? (

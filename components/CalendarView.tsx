@@ -1,8 +1,8 @@
 'use client';
 
 import React, { useMemo, useState } from 'react';
-import { ChevronLeft, ChevronRight, Plus, CheckCircle2, Clock, AlertCircle } from 'lucide-react';
-import { BrandDoc, VisualDoc } from '@/lib/types';
+import { ChevronLeft, ChevronRight, Plus, CheckCircle2, Clock, AlertCircle, Layers } from 'lucide-react';
+import { BrandDoc, getVisualSlides, VisualDoc } from '@/lib/types';
 import { MediaImage } from './MediaImage';
 
 interface CalendarViewProps {
@@ -192,8 +192,17 @@ export function CalendarView({
                       />
                     </div>
                     <div className="min-w-0 flex-1">
-                      <p className="truncate text-[10px] font-medium text-zinc-200">
-                        {item.type === 'story' ? 'Story' : 'Post'}
+                      <p className="flex items-center gap-1 truncate text-[10px] font-medium text-zinc-200">
+                        {item.type === 'story' ? (
+                          'Story'
+                        ) : getVisualSlides(item).length > 1 ? (
+                          <>
+                            <Layers className="h-2.5 w-2.5 shrink-0 text-zinc-400" />
+                            <span>Carousel ({getVisualSlides(item).length})</span>
+                          </>
+                        ) : (
+                          'Post'
+                        )}
                       </p>
                       <div className="flex items-center gap-1 text-[10px] text-zinc-500">
                         {item.postingTime && (

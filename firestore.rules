@@ -96,6 +96,53 @@ service cloud.firestore {
         (emails.size() == 0 || (emails[0] is string && emails[0].size() >= 3 && emails[0].size() <= 160));
     }
 
+    function isValidMediaIdAt(ids, idx) {
+      return ids.size() <= idx || isValidId(ids[idx]);
+    }
+
+    function isValidMediaIds(ids) {
+      return ids is list &&
+        ids.size() >= 1 &&
+        ids.size() <= 10 &&
+        isValidMediaIdAt(ids, 0) &&
+        isValidMediaIdAt(ids, 1) &&
+        isValidMediaIdAt(ids, 2) &&
+        isValidMediaIdAt(ids, 3) &&
+        isValidMediaIdAt(ids, 4) &&
+        isValidMediaIdAt(ids, 5) &&
+        isValidMediaIdAt(ids, 6) &&
+        isValidMediaIdAt(ids, 7) &&
+        isValidMediaIdAt(ids, 8) &&
+        isValidMediaIdAt(ids, 9);
+    }
+
+    function isValidNonEmptyMediaUrl(url) {
+      return isValidString(url, 1, 1000) && (
+        url.matches('^https://.+') ||
+        url.matches('^/[a-zA-Z0-9_\\-./]+$')
+      );
+    }
+
+    function isValidMediaUrlAt(urls, idx) {
+      return urls.size() <= idx || isValidNonEmptyMediaUrl(urls[idx]);
+    }
+
+    function isValidMediaUrls(urls) {
+      return urls is list &&
+        urls.size() >= 1 &&
+        urls.size() <= 10 &&
+        isValidMediaUrlAt(urls, 0) &&
+        isValidMediaUrlAt(urls, 1) &&
+        isValidMediaUrlAt(urls, 2) &&
+        isValidMediaUrlAt(urls, 3) &&
+        isValidMediaUrlAt(urls, 4) &&
+        isValidMediaUrlAt(urls, 5) &&
+        isValidMediaUrlAt(urls, 6) &&
+        isValidMediaUrlAt(urls, 7) &&
+        isValidMediaUrlAt(urls, 8) &&
+        isValidMediaUrlAt(urls, 9);
+    }
+
     // --- Entity Validation Blueprints ---
     function isValidBrand(data) {
       return data.keys().hasAll([
@@ -176,6 +223,8 @@ service cloud.firestore {
           'mediaSource',
           'mediaId',
           'mediaUrl',
+          'mediaIds',
+          'mediaUrls',
           'reviewNote',
           'reviewedBy',
           'reviewedAtIso',
@@ -199,6 +248,8 @@ service cloud.firestore {
         (data.mediaSource != 'firestore' || isValidId(data.mediaId)) &&
         isValidMediaUrl(data.mediaUrl) &&
         (data.mediaSource == 'firestore' || data.mediaUrl.size() > 0) &&
+        (!('mediaIds' in data) || (isValidMediaIds(data.mediaIds) && (data.mediaSource != 'firestore' || data.mediaIds[0] == data.mediaId))) &&
+        (!('mediaUrls' in data) || (isValidMediaUrls(data.mediaUrls) && (data.mediaSource == 'firestore' || data.mediaUrls[0] == data.mediaUrl))) &&
         isValidString(data.reviewNote, 0, 600) &&
         isValidString(data.reviewedBy, 0, 120) &&
         isValidString(data.reviewedAtIso, 0, 40) &&
@@ -322,6 +373,8 @@ service cloud.firestore {
                 'mediaSource',
                 'mediaId',
                 'mediaUrl',
+                'mediaIds',
+                'mediaUrls',
                 'reviewNote',
                 'reviewedBy',
                 'reviewedAtIso',

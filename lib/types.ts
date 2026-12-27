@@ -24,6 +24,7 @@ export const LIMITS = {
   REVIEWED_BY_MAX: 120,
   DATA_URL_MAX: 850000,
   ORDER_INDEX_MAX: 100000,
+  CAROUSEL_MAX_SLIDES: 10,
 } as const;
 
 export const PATTERNS = {
@@ -66,12 +67,52 @@ export interface VisualDoc {
   mediaSource: MediaSourceType;
   mediaId: string;
   mediaUrl: string;
+  mediaIds?: string[];
+  mediaUrls?: string[];
   reviewNote: string;
   reviewedBy: string;
   reviewedAtIso: string;
   orderIndex: number;
   createdAt?: Timestamp | null;
   updatedAt?: Timestamp | null;
+}
+
+export interface VisualSlide {
+  mediaSource: MediaSourceType;
+  mediaId: string;
+  mediaUrl: string;
+}
+
+export function getVisualSlides(
+  visual: Pick<VisualDoc, 'mediaSource' | 'mediaId' | 'mediaUrl' | 'mediaIds' | 'mediaUrls'>
+): VisualSlide[] {
+  if (visual.mediaSource === 'firestore' && Array.isArray(visual.mediaIds) && visual.mediaIds.length > 0) {
+    return visual.mediaIds.filter(Boolean).map((id) => ({
+      mediaSource: 'firestore' as const,
+      mediaId: id,
+      mediaUrl: '',
+    }));
+  }
+  if (visual.mediaSource !== 'firestore' && Array.isArray(visual.mediaUrls) && visual.mediaUrls.length > 0) {
+    return visual.mediaUrls.filter(Boolean).map((url) => ({
+      mediaSource: visual.mediaSource,
+      mediaId: '',
+      mediaUrl: url,
+    }));
+  }
+  return [
+    {
+      mediaSource: visual.mediaSource,
+      mediaId: visual.mediaId,
+      mediaUrl: visual.mediaUrl,
+    },
+  ];
+}
+
+export function isCarouselVisual(
+  visual: Pick<VisualDoc, 'mediaSource' | 'mediaId' | 'mediaUrl' | 'mediaIds' | 'mediaUrls'>
+): boolean {
+  return getVisualSlides(visual).length > 1;
 }
 
 export interface VisualMediaDoc {
