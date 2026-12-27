@@ -56,11 +56,17 @@ service cloud.firestore {
     }
 
     function isValidDateString(dateStr) {
-      return isValidString(dateStr, 10, 10) && dateStr.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$');
+      return dateStr is string && (
+        dateStr.size() == 0 ||
+        (dateStr.size() == 10 && dateStr.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$'))
+      );
     }
 
     function isValidTimeString(timeStr) {
-      return isValidString(timeStr, 5, 5) && timeStr.matches('^[0-9]{2}:[0-9]{2}$');
+      return timeStr is string && (
+        timeStr.size() == 0 ||
+        (timeStr.size() == 5 && timeStr.matches('^[0-9]{2}:[0-9]{2}$'))
+      );
     }
 
     function isValidMediaUrl(url) {

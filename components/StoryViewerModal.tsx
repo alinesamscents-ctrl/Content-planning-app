@@ -12,7 +12,7 @@ import {
 import {
   ApprovalStatus,
   BrandDoc,
-  formatDisplayDate,
+  formatScheduleLabel,
   STATUS_LABELS,
   STATUS_TEXT_CLASSES,
   VisualDoc,
@@ -149,7 +149,7 @@ export function StoryViewerModal({
                   <div className="min-w-0">
                     <p className="truncate text-xs font-semibold text-white">@{brand.handle}</p>
                     <p className="font-mono-tabular text-[11px] text-zinc-300">
-                      {formatDisplayDate(activeStory.postingDate)} · {activeStory.postingTime}
+                      {formatScheduleLabel(activeStory.postingDate, activeStory.postingTime)}
                     </p>
                   </div>
                 </div>

@@ -256,9 +256,13 @@ export async function loadBrandVisuals(brandId: string): Promise<VisualDoc[]> {
 
 export function sortVisuals(items: VisualDoc[]): VisualDoc[] {
   return [...items].sort((a, b) => {
-    const dateCompare = b.postingDate.localeCompare(a.postingDate);
+    const ad = a.postingDate || '9999-99-99';
+    const bd = b.postingDate || '9999-99-99';
+    const dateCompare = bd.localeCompare(ad);
     if (dateCompare !== 0) return dateCompare;
-    const timeCompare = b.postingTime.localeCompare(a.postingTime);
+    const at = a.postingTime || '99:99';
+    const bt = b.postingTime || '99:99';
+    const timeCompare = bt.localeCompare(at);
     if (timeCompare !== 0) return timeCompare;
     return b.orderIndex - a.orderIndex;
   });
@@ -283,8 +287,10 @@ export interface CreateVisualInput {
 
 export async function createVisual(input: CreateVisualInput): Promise<VisualDoc> {
   const visualId = generateSafeId(input.type === 'story' ? 'story' : 'post');
-  const postingDate = PATTERNS.DATE.test(input.postingDate) ? input.postingDate : getTodayIso();
-  const postingTime = PATTERNS.TIME.test(input.postingTime) ? input.postingTime : '12:00';
+  const postingDate =
+    input.postingDate && PATTERNS.DATE.test(input.postingDate) ? input.postingDate : '';
+  const postingTime =
+    input.postingTime && PATTERNS.TIME.test(input.postingTime) ? input.postingTime : '';
   const orderIndex = Math.max(
     0,
     Math.min(LIMITS.ORDER_INDEX_MAX, Math.floor(input.orderIndex ?? Date.now() % 100000))
@@ -385,10 +391,16 @@ export async function updateVisualDetails(
   if (input.hashtags !== undefined) {
     patch.hashtags = input.hashtags.trim().slice(0, LIMITS.HASHTAGS_MAX);
   }
-  if (input.postingDate !== undefined && PATTERNS.DATE.test(input.postingDate)) {
+  if (
+    input.postingDate !== undefined &&
+    (input.postingDate === '' || PATTERNS.DATE.test(input.postingDate))
+  ) {
     patch.postingDate = input.postingDate;
   }
-  if (input.postingTime !== undefined && PATTERNS.TIME.test(input.postingTime)) {
+  if (
+    input.postingTime !== undefined &&
+    (input.postingTime === '' || PATTERNS.TIME.test(input.postingTime))
+  ) {
     patch.postingTime = input.postingTime;
   }
   if (input.aspectRatio !== undefined) patch.aspectRatio = input.aspectRatio;

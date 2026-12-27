@@ -133,6 +133,7 @@ export function sanitizeHandle(raw: string): string {
 }
 
 export function formatDisplayDate(isoDate: string): string {
+  if (!isoDate) return 'Unscheduled';
   if (!PATTERNS.DATE.test(isoDate)) return isoDate;
   const [y, m, d] = isoDate.split('-').map(Number);
   const dt = new Date(Date.UTC(y, m - 1, d));
@@ -144,6 +145,7 @@ export function formatDisplayDate(isoDate: string): string {
 }
 
 export function formatFullDate(isoDate: string): string {
+  if (!isoDate) return 'Unscheduled';
   if (!PATTERNS.DATE.test(isoDate)) return isoDate;
   const [y, m, d] = isoDate.split('-').map(Number);
   const dt = new Date(Date.UTC(y, m - 1, d));
@@ -154,6 +156,23 @@ export function formatFullDate(isoDate: string): string {
     year: 'numeric',
     timeZone: 'UTC',
   });
+}
+
+export function formatScheduleLabel(
+  isoDate: string,
+  timeStr: string,
+  style: 'short' | 'full' = 'short'
+): string {
+  const hasDate = Boolean(isoDate && PATTERNS.DATE.test(isoDate));
+  const hasTime = Boolean(timeStr && PATTERNS.TIME.test(timeStr));
+  if (!hasDate && !hasTime) return 'Unscheduled';
+  if (hasDate && !hasTime) {
+    return style === 'full' ? formatFullDate(isoDate) : formatDisplayDate(isoDate);
+  }
+  if (!hasDate && hasTime) return timeStr;
+  return style === 'full'
+    ? `${formatFullDate(isoDate)} at ${timeStr}`
+    : `${formatDisplayDate(isoDate)} · ${timeStr}`;
 }
 
 export function getTodayIso(): string {

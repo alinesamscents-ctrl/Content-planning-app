@@ -91,7 +91,7 @@ function UploadVisualBody({
     const added: QueuedFile[] = [];
     for (let i = 0; i < files.length; i++) {
       const file = files[i];
-      const itemDate = addDaysIso(postingDate, queue.length + i);
+      const itemDate = postingDate ? addDaysIso(postingDate, queue.length + i) : '';
       try {
         const compressed = await compressImageForFirestore(file, type);
         added.push({
@@ -468,33 +468,101 @@ function UploadVisualBody({
         </div>
 
         <div className="flex flex-col gap-4 p-6 md:col-span-7">
-          <div className="grid grid-cols-2 gap-3">
-            <div>
-              <label htmlFor="visual-date" className="mb-1.5 block text-xs font-medium text-zinc-300">
-                {queue.length > 1 ? 'Start Posting Date' : 'Posting Date'}
-              </label>
-              <input
-                id="visual-date"
-                type="date"
-                value={postingDate}
-                onChange={(e) => setPostingDate(e.target.value)}
-                className="h-10 w-full rounded-lg border border-zinc-800 bg-[#0B0B0F] px-3 font-mono-tabular text-xs text-zinc-100 focus:border-zinc-500 focus:outline-none"
-                required
-              />
+          <div className="space-y-2">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-xs font-medium text-zinc-300">
+                Publish Schedule <span className="font-normal text-zinc-500">(optional)</span>
+              </span>
+              {postingDate || postingTime ? (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setPostingDate('');
+                    setPostingTime('');
+                    setQueue((prev) =>
+                      prev.map((item) => ({ ...item, postingDate: '', postingTime: '' }))
+                    );
+                  }}
+                  className="text-[11px] font-medium text-zinc-400 transition-colors hover:text-zinc-100 whitespace-nowrap"
+                >
+                  Clear date &amp; time
+                </button>
+              ) : (
+                <span className="text-[11px] text-zinc-500">Unscheduled</span>
+              )}
             </div>
-            <div>
-              <label htmlFor="visual-time" className="mb-1.5 block text-xs font-medium text-zinc-300">
-                Posting Time
-              </label>
-              <input
-                id="visual-time"
-                type="time"
-                value={postingTime}
-                onChange={(e) => setPostingTime(e.target.value)}
-                className="h-10 w-full rounded-lg border border-zinc-800 bg-[#0B0B0F] px-3 font-mono-tabular text-xs text-zinc-100 focus:border-zinc-500 focus:outline-none"
-                required
-              />
+            <div className="grid grid-cols-2 gap-3">
+              <div>
+                <div className="mb-1 flex items-center justify-between gap-1">
+                  <label htmlFor="visual-date" className="text-[11px] text-zinc-400">
+                    {queue.length > 1 ? 'Start Date' : 'Date'}
+                  </label>
+                  {postingDate && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setPostingDate('');
+                        setQueue((prev) => prev.map((item) => ({ ...item, postingDate: '' })));
+                      }}
+                      className="text-[10px] text-zinc-500 hover:text-zinc-200"
+                    >
+                      Clear
+                    </button>
+                  )}
+                </div>
+                <input
+                  id="visual-date"
+                  type="date"
+                  value={postingDate}
+                  onChange={(e) => {
+                    const nextDate = e.target.value;
+                    setPostingDate(nextDate);
+                    setQueue((prev) =>
+                      prev.map((item, idx) => ({
+                        ...item,
+                        postingDate: nextDate ? addDaysIso(nextDate, idx) : '',
+                      }))
+                    );
+                  }}
+                  className="h-10 w-full rounded-lg border border-zinc-800 bg-[#0B0B0F] px-3 font-mono-tabular text-xs text-zinc-100 focus:border-zinc-500 focus:outline-none"
+                />
+              </div>
+              <div>
+                <div className="mb-1 flex items-center justify-between gap-1">
+                  <label htmlFor="visual-time" className="text-[11px] text-zinc-400">
+                    Time
+                  </label>
+                  {postingTime && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setPostingTime('');
+                        setQueue((prev) => prev.map((item) => ({ ...item, postingTime: '' })));
+                      }}
+                      className="text-[10px] text-zinc-500 hover:text-zinc-200"
+                    >
+                      Clear
+                    </button>
+                  )}
+                </div>
+                <input
+                  id="visual-time"
+                  type="time"
+                  value={postingTime}
+                  onChange={(e) => {
+                    const nextTime = e.target.value;
+                    setPostingTime(nextTime);
+                    setQueue((prev) => prev.map((item) => ({ ...item, postingTime: nextTime })));
+                  }}
+                  className="h-10 w-full rounded-lg border border-zinc-800 bg-[#0B0B0F] px-3 font-mono-tabular text-xs text-zinc-100 focus:border-zinc-500 focus:outline-none"
+                />
+              </div>
             </div>
+            {!postingDate && (
+              <p className="text-[11px] text-zinc-500">
+                No publish date set — this {type} will appear at the top of the grid and skip the calendar.
+              </p>
+            )}
           </div>
 
           <div>

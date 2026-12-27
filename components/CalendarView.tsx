@@ -38,14 +38,19 @@ export function CalendarView({
     return dt.toLocaleDateString('en-US', { month: 'long', year: 'numeric', timeZone: 'UTC' });
   }, [cursor]);
 
-  const groupedByDate = useMemo(() => {
+  const { groupedByDate, unscheduledCount } = useMemo(() => {
     const map = new Map<string, VisualDoc[]>();
+    let unscheduled = 0;
     for (const v of visuals) {
+      if (!v.postingDate) {
+        unscheduled++;
+        continue;
+      }
       const list = map.get(v.postingDate) ?? [];
       list.push(v);
       map.set(v.postingDate, list);
     }
-    return map;
+    return { groupedByDate: map, unscheduledCount: unscheduled };
   }, [visuals]);
 
   const cells = useMemo(() => {
@@ -191,7 +196,9 @@ export function CalendarView({
                         {item.type === 'story' ? 'Story' : 'Post'}
                       </p>
                       <div className="flex items-center gap-1 text-[10px] text-zinc-500">
-                        <span className="font-mono-tabular">{item.postingTime}</span>
+                        {item.postingTime && (
+                          <span className="font-mono-tabular">{item.postingTime}</span>
+                        )}
                         {item.status === 'approved' ? (
                           <CheckCircle2 className="h-2.5 w-2.5 text-emerald-400" />
                         ) : item.status === 'changes_requested' ? (
@@ -213,6 +220,11 @@ export function CalendarView({
           );
         })}
       </div>
+      {unscheduledCount > 0 && (
+        <div className="border-t border-zinc-800/80 bg-[#0B0B0F] px-5 py-2.5 text-[11px] text-zinc-500 font-mono-tabular">
+          {unscheduledCount} unscheduled visual{unscheduledCount === 1 ? '' : 's'} not shown on calendar
+        </div>
+      )}
     </div>
   );
 }

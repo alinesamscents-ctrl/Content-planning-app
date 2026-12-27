@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import Image from 'next/image';
 import { AnimatePresence, MotionConfig, motion } from 'motion/react';
 import {
   Plus,
@@ -53,6 +54,7 @@ import {
   ApprovalStatus,
   BrandDoc,
   formatDisplayDate,
+  formatScheduleLabel,
   getInitials,
   getReadableInk,
   hexWithAlpha,
@@ -464,9 +466,18 @@ export function CadenceApp() {
             <button
               type="button"
               onClick={() => setViewMode('grid')}
-              className="font-display text-base font-semibold tracking-tight text-zinc-100 whitespace-nowrap shrink-0"
+              aria-label="Home"
+              className="flex shrink-0 items-center transition-opacity hover:opacity-85"
             >
-              Cadence
+              <Image
+                src="/assets/aistudio/logo-white_a463b195.png"
+                alt="Logo"
+                width={617}
+                height={485}
+                priority
+                referrerPolicy="no-referrer"
+                className="h-9 w-auto object-contain"
+              />
             </button>
 
             <div className="hidden min-w-0 items-center gap-2 text-xs text-zinc-500 md:flex">
@@ -656,7 +667,7 @@ export function CadenceApp() {
                   <div className="h-3.5 w-72 animate-pulse rounded bg-zinc-900" />
                 </div>
               </div>
-              <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-3">
+              <div className="grid grid-cols-3 gap-0.5 sm:gap-1.5">
                 {Array.from({ length: 6 }).map((_, i) => (
                   <div key={i} className="aspect-[3/4] animate-pulse rounded bg-zinc-900" />
                 ))}
@@ -989,7 +1000,7 @@ export function CadenceApp() {
 
                 {/* Main View Body */}
                 {visualsLoading ? (
-                  <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-3">
+                  <div className="grid grid-cols-3 gap-0.5 sm:gap-1.5">
                     {Array.from({ length: 6 }).map((_, i) => (
                       <div
                         key={i}
@@ -1050,7 +1061,7 @@ export function CadenceApp() {
                               />
                               <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/85 via-black/35 to-transparent p-3 pt-10">
                                 <p className="font-mono-tabular text-[11px] text-zinc-200">
-                                  {formatDisplayDate(story.postingDate)} · {story.postingTime}
+                                  {formatScheduleLabel(story.postingDate, story.postingTime)}
                                 </p>
                               </div>
                             </button>
@@ -1138,7 +1149,7 @@ export function CadenceApp() {
                                   @{activeBrand.handle}
                                 </p>
                                 <p className="font-mono-tabular text-[11px] text-zinc-500">
-                                  {formatDisplayDate(post.postingDate)} · {post.postingTime}
+                                  {formatScheduleLabel(post.postingDate, post.postingTime)}
                                 </p>
                               </div>
                             </div>
@@ -1273,7 +1284,7 @@ export function CadenceApp() {
                       )}
                     </div>
                   ) : (
-                    <div className="grid grid-cols-2 gap-1 sm:grid-cols-3 sm:gap-1.5">
+                    <div className="grid grid-cols-3 gap-0.5 sm:gap-1.5">
                       {postVisuals.map((post) => (
                         <motion.div
                           layout
@@ -1289,7 +1300,7 @@ export function CadenceApp() {
                             type="button"
                             onClick={() => setSelectedVisualId(post.id)}
                             className="block h-full w-full text-left focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-zinc-100"
-                            aria-label={`Inspect post scheduled ${post.postingDate}`}
+                            aria-label={`Inspect post${post.postingDate ? ` scheduled ${post.postingDate}` : ''}`}
                           >
                             <MediaImage
                               brandId={activeBrand.id}
@@ -1301,12 +1312,12 @@ export function CadenceApp() {
                             />
 
                             {/* Resting subtle bottom scrim with date & approval state */}
-                            <div className="pointer-events-none absolute inset-x-0 bottom-0 flex items-center justify-between gap-2 bg-gradient-to-t from-black/80 via-black/35 to-transparent px-3 pb-2.5 pt-10 text-[11px] transition-opacity duration-200 group-hover:opacity-0">
-                              <span className="font-mono-tabular text-zinc-200">
-                                {formatDisplayDate(post.postingDate)}
+                            <div className="pointer-events-none absolute inset-x-0 bottom-0 flex items-center justify-between gap-1 bg-gradient-to-t from-black/80 via-black/35 to-transparent px-2 pb-1.5 pt-6 text-[10px] transition-opacity duration-200 group-hover:opacity-0 sm:gap-2 sm:px-3 sm:pb-2.5 sm:pt-10 sm:text-[11px]">
+                              <span className="truncate font-mono-tabular text-zinc-200">
+                                {post.postingDate ? formatDisplayDate(post.postingDate) : 'Unscheduled'}
                               </span>
                               <span
-                                className={`inline-flex items-center gap-1 font-medium ${STATUS_TEXT_CLASSES[post.status]}`}
+                                className={`inline-flex shrink-0 items-center gap-1 font-medium ${STATUS_TEXT_CLASSES[post.status]}`}
                               >
                                 <StatusIcon status={post.status} className="h-3 w-3" />
                                 <span className="hidden sm:inline">
@@ -1317,27 +1328,27 @@ export function CadenceApp() {
                           </button>
 
                           {/* Hover Quick Review Scrim */}
-                          <div className="pointer-events-none absolute inset-0 flex flex-col justify-between bg-black/65 p-3.5 opacity-0 transition-opacity duration-200 group-hover:opacity-100 group-focus-within:opacity-100">
-                            <div className="flex items-start justify-between gap-2">
-                              <span className="font-mono-tabular text-[11px] text-zinc-200">
-                                {formatDisplayDate(post.postingDate)} · {post.postingTime}
+                          <div className="pointer-events-none absolute inset-0 flex flex-col justify-between bg-black/65 p-2 opacity-0 transition-opacity duration-200 group-hover:opacity-100 group-focus-within:opacity-100 sm:p-3.5">
+                            <div className="flex items-start justify-between gap-1.5 sm:gap-2">
+                              <span className="truncate font-mono-tabular text-[10px] text-zinc-200 sm:text-[11px]">
+                                {formatScheduleLabel(post.postingDate, post.postingTime)}
                               </span>
                               <span
-                                className={`inline-flex items-center gap-1 text-[11px] font-medium ${STATUS_TEXT_CLASSES[post.status]}`}
+                                className={`inline-flex shrink-0 items-center gap-1 text-[10px] font-medium sm:text-[11px] ${STATUS_TEXT_CLASSES[post.status]}`}
                               >
                                 <StatusIcon status={post.status} className="h-3 w-3" />
-                                {STATUS_LABELS[post.status]}
+                                <span className="hidden sm:inline">{STATUS_LABELS[post.status]}</span>
                               </span>
                             </div>
 
-                            <div className="space-y-2.5">
+                            <div className="space-y-1.5 sm:space-y-2.5">
                               <p
                                 onClick={() => setSelectedVisualId(post.id)}
-                                className="pointer-events-auto line-clamp-3 cursor-pointer text-xs leading-relaxed text-zinc-100"
+                                className="pointer-events-auto line-clamp-2 cursor-pointer text-[11px] leading-relaxed text-zinc-100 sm:line-clamp-3 sm:text-xs"
                               >
                                 {post.caption || 'Click to open details.'}
                               </p>
-                              <div className="pointer-events-auto flex items-center gap-1.5">
+                              <div className="pointer-events-auto flex items-center gap-1 sm:gap-1.5">
                                 <button
                                   type="button"
                                   onClick={(e) => {
@@ -1347,13 +1358,13 @@ export function CadenceApp() {
                                       post.status === 'approved' ? 'pending' : 'approved'
                                     );
                                   }}
-                                  className={`inline-flex flex-1 items-center justify-center gap-1 rounded-md px-2.5 py-1.5 text-[11px] font-medium transition-colors whitespace-nowrap ${
+                                  className={`inline-flex flex-1 items-center justify-center gap-1 rounded-md px-1.5 py-1 text-[10px] font-medium transition-colors whitespace-nowrap sm:px-2.5 sm:py-1.5 sm:text-[11px] ${
                                     post.status === 'approved'
                                       ? 'bg-emerald-500 text-zinc-950'
                                       : 'bg-zinc-100 text-zinc-950 hover:bg-white'
                                   }`}
                                 >
-                                  <CheckCircle2 className="h-3 w-3" />
+                                  <CheckCircle2 className="h-3 w-3 shrink-0" />
                                   {post.status === 'approved' ? 'Approved' : 'Approve'}
                                 </button>
                                 {isOwner && (
@@ -1363,11 +1374,11 @@ export function CadenceApp() {
                                       e.stopPropagation();
                                       handleDeleteVisual(post);
                                     }}
-                                    className="inline-flex h-7 w-7 items-center justify-center rounded-md bg-zinc-900/90 text-zinc-300 transition-colors hover:bg-rose-600 hover:text-white"
+                                    className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-md bg-zinc-900/90 text-zinc-300 transition-colors hover:bg-rose-600 hover:text-white sm:h-7 sm:w-7"
                                     aria-label="Remove visual"
                                     title="Remove visual"
                                   >
-                                    <Trash2 className="h-3.5 w-3.5" />
+                                    <Trash2 className="h-3 w-3 sm:h-3.5 sm:w-3.5" />
                                   </button>
                                 )}
                               </div>

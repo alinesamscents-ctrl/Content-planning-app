@@ -18,7 +18,7 @@ import {
   ApprovalStatus,
   AspectRatioType,
   BrandDoc,
-  formatFullDate,
+  formatScheduleLabel,
   LIMITS,
   STATUS_LONG_LABELS,
   STATUS_TEXT_CLASSES,
@@ -313,31 +313,58 @@ function VisualDetailBody({
 
           {isOwner ? (
             <div className="space-y-4">
-              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                <div>
-                  <label htmlFor="detail-date" className="mb-1.5 block text-xs font-medium text-zinc-300">
-                    Posting Date
-                  </label>
-                  <input
-                    id="detail-date"
-                    type="date"
-                    value={postingDate}
-                    onChange={(e) => setPostingDate(e.target.value)}
-                    className="h-9 w-full rounded-lg border border-zinc-800 bg-[#0B0B0F] px-3 font-mono-tabular text-xs text-zinc-100 focus:border-zinc-500 focus:outline-none"
-                  />
+              <div className="space-y-2">
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                  <div>
+                    <div className="mb-1.5 flex items-center justify-between gap-2">
+                      <label htmlFor="detail-date" className="text-xs font-medium text-zinc-300">
+                        Posting Date <span className="font-normal text-zinc-500">(optional)</span>
+                      </label>
+                      {postingDate && (
+                        <button
+                          type="button"
+                          onClick={() => setPostingDate('')}
+                          className="text-[11px] text-zinc-500 hover:text-zinc-200"
+                        >
+                          Clear
+                        </button>
+                      )}
+                    </div>
+                    <input
+                      id="detail-date"
+                      type="date"
+                      value={postingDate}
+                      onChange={(e) => setPostingDate(e.target.value)}
+                      className="h-9 w-full rounded-lg border border-zinc-800 bg-[#0B0B0F] px-3 font-mono-tabular text-xs text-zinc-100 focus:border-zinc-500 focus:outline-none"
+                    />
+                  </div>
+                  <div>
+                    <div className="mb-1.5 flex items-center justify-between gap-2">
+                      <label htmlFor="detail-time" className="text-xs font-medium text-zinc-300">
+                        Posting Time <span className="font-normal text-zinc-500">(optional)</span>
+                      </label>
+                      {postingTime && (
+                        <button
+                          type="button"
+                          onClick={() => setPostingTime('')}
+                          className="text-[11px] text-zinc-500 hover:text-zinc-200"
+                        >
+                          Clear
+                        </button>
+                      )}
+                    </div>
+                    <input
+                      id="detail-time"
+                      type="time"
+                      value={postingTime}
+                      onChange={(e) => setPostingTime(e.target.value)}
+                      className="h-9 w-full rounded-lg border border-zinc-800 bg-[#0B0B0F] px-3 font-mono-tabular text-xs text-zinc-100 focus:border-zinc-500 focus:outline-none"
+                    />
+                  </div>
                 </div>
-                <div>
-                  <label htmlFor="detail-time" className="mb-1.5 block text-xs font-medium text-zinc-300">
-                    Posting Time
-                  </label>
-                  <input
-                    id="detail-time"
-                    type="time"
-                    value={postingTime}
-                    onChange={(e) => setPostingTime(e.target.value)}
-                    className="h-9 w-full rounded-lg border border-zinc-800 bg-[#0B0B0F] px-3 font-mono-tabular text-xs text-zinc-100 focus:border-zinc-500 focus:outline-none"
-                  />
-                </div>
+                {!postingDate && !postingTime && (
+                  <p className="text-[11px] text-zinc-500">Unscheduled — no publish date or time set.</p>
+                )}
               </div>
 
               <div>
@@ -407,7 +434,9 @@ function VisualDetailBody({
               <div className="flex items-center gap-2 text-xs text-zinc-400">
                 <Calendar className="h-3.5 w-3.5 text-zinc-500" />
                 <span className="font-mono-tabular">
-                  Scheduled {formatFullDate(visual.postingDate)} at {visual.postingTime}
+                  {visual.postingDate || visual.postingTime
+                    ? `Scheduled ${formatScheduleLabel(visual.postingDate, visual.postingTime, 'full')}`
+                    : 'Unscheduled'}
                 </span>
               </div>
               <div className="space-y-2 rounded-lg border border-zinc-800/70 bg-[#0D0D11] p-4">
