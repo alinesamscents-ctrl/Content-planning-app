@@ -182,13 +182,13 @@ export function CalendarView({
                         mediaSource={item.mediaSource}
                         mediaId={item.mediaId}
                         mediaUrl={item.mediaUrl}
-                        alt={item.title || item.type}
+                        alt={item.type === 'story' ? 'Story' : 'Post'}
                         className="h-full w-full object-cover"
                       />
                     </div>
                     <div className="min-w-0 flex-1">
                       <p className="truncate text-[10px] font-medium text-zinc-200">
-                        {item.title || (item.type === 'story' ? 'Story' : 'Post')}
+                        {item.type === 'story' ? 'Story' : 'Post'}
                       </p>
                       <div className="flex items-center gap-1 text-[10px] text-zinc-500">
                         <span className="font-mono-tabular">{item.postingTime}</span>

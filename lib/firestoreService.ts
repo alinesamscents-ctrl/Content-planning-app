@@ -116,6 +116,18 @@ function sanitizeSafeUrl(raw: string, maxLen: number): string {
   return '';
 }
 
+function sanitizeSafeAvatarUrl(raw: string): string {
+  const trimmed = raw.trim();
+  if (!trimmed) return '';
+  if (
+    trimmed.length <= LIMITS.AVATAR_DATA_URL_MAX &&
+    /^data:image\/(jpeg|jpg|png|webp);base64,.+/.test(trimmed)
+  ) {
+    return trimmed;
+  }
+  return sanitizeSafeUrl(trimmed, LIMITS.AVATAR_URL_MAX);
+}
+
 export async function createBrand(uid: string, input: CreateBrandInput): Promise<string> {
   const brandId = generateSafeId('brand');
   const name = input.name.trim().slice(0, LIMITS.BRAND_NAME_MAX);
@@ -135,7 +147,7 @@ export async function createBrand(uid: string, input: CreateBrandInput): Promise
     bio: input.bio.trim().slice(0, LIMITS.BIO_MAX),
     category: input.category.trim().slice(0, LIMITS.CATEGORY_MAX),
     accentColor,
-    avatarUrl: sanitizeSafeUrl(input.avatarUrl, LIMITS.AVATAR_URL_MAX),
+    avatarUrl: sanitizeSafeAvatarUrl(input.avatarUrl),
     followersLabel: input.followersLabel.trim().slice(0, LIMITS.FOLLOWERS_MAX),
     followingLabel: input.followingLabel.trim().slice(0, LIMITS.FOLLOWERS_MAX),
     ownerId: uid,
@@ -179,7 +191,7 @@ export async function updateBrand(
     patch.accentColor = input.accentColor;
   }
   if (input.avatarUrl !== undefined) {
-    patch.avatarUrl = sanitizeSafeUrl(input.avatarUrl, LIMITS.AVATAR_URL_MAX);
+    patch.avatarUrl = sanitizeSafeAvatarUrl(input.avatarUrl);
   }
   if (input.followersLabel !== undefined) {
     patch.followersLabel = input.followersLabel.trim().slice(0, LIMITS.FOLLOWERS_MAX);
@@ -322,7 +334,7 @@ export async function createVisual(input: CreateVisualInput): Promise<VisualDoc>
     mediaId,
     mediaUrl,
     reviewNote: '',
-    reviewedBy: input.status === 'approved' ? 'Brand Owner' : '',
+    reviewedBy: input.status === 'approved' ? 'Admin' : '',
     reviewedAtIso: input.status === 'approved' ? new Date().toISOString() : '',
     orderIndex,
     createdAt: serverTimestamp(),

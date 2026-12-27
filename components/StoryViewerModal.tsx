@@ -7,7 +7,6 @@ import {
   ChevronLeft,
   ChevronRight,
   CheckCircle2,
-  AlertCircle,
   Pencil,
 } from 'lucide-react';
 import {
@@ -111,7 +110,7 @@ export function StoryViewerModal({
               mediaSource={activeStory.mediaSource}
               mediaId={activeStory.mediaId}
               mediaUrl={activeStory.mediaUrl}
-              alt={activeStory.title || activeStory.caption || 'Story visual'}
+              alt={activeStory.caption || 'Story visual'}
               className="h-full w-full object-cover"
             />
 
@@ -180,41 +179,26 @@ export function StoryViewerModal({
 
             {/* Bottom Caption & Approval Dock */}
             <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/95 via-black/70 to-transparent p-4 pt-12">
-              {activeStory.title && (
-                <p className="text-xs font-semibold text-white">{activeStory.title}</p>
-              )}
               {activeStory.caption && (
-                <p className="mt-1 line-clamp-3 text-xs leading-relaxed text-zinc-200">
+                <p className="line-clamp-3 text-xs leading-relaxed text-zinc-200">
                   {activeStory.caption}
                 </p>
               )}
 
-              {isOwner && (
-                <div className="mt-3 flex items-center gap-2">
-                  <button
-                    type="button"
-                    onClick={() => onApprove(activeStory.id, 'approved')}
-                    className={`inline-flex flex-1 items-center justify-center gap-1.5 rounded-lg px-3 py-2 text-xs font-medium transition-colors whitespace-nowrap ${
-                      activeStory.status === 'approved'
-                        ? 'bg-emerald-500 text-zinc-950'
-                        : 'bg-white/15 text-white backdrop-blur-md hover:bg-emerald-500/80 hover:text-zinc-950'
-                    }`}
-                  >
-                    <CheckCircle2 className="h-3.5 w-3.5" />
-                    {activeStory.status === 'approved' ? 'Approved' : 'Approve'}
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => onApprove(activeStory.id, 'changes_requested')}
-                    className={`inline-flex items-center justify-center gap-1.5 rounded-lg px-3 py-2 text-xs font-medium transition-colors whitespace-nowrap ${
-                      activeStory.status === 'changes_requested'
-                        ? 'bg-rose-500 text-white'
-                        : 'bg-white/15 text-white backdrop-blur-md hover:bg-rose-500/80'
-                    }`}
-                  >
-                    <AlertCircle className="h-3.5 w-3.5" />
-                    Changes
-                  </button>
+              <div className="mt-3 flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => onApprove(activeStory.id, 'approved')}
+                  className={`inline-flex flex-1 items-center justify-center gap-1.5 rounded-lg px-3 py-2 text-xs font-medium transition-colors whitespace-nowrap ${
+                    activeStory.status === 'approved'
+                      ? 'bg-emerald-500 text-zinc-950'
+                      : 'bg-white/15 text-white backdrop-blur-md hover:bg-emerald-500/80 hover:text-zinc-950'
+                  }`}
+                >
+                  <CheckCircle2 className="h-3.5 w-3.5" />
+                  {activeStory.status === 'approved' ? 'Approved' : 'Approve'}
+                </button>
+                {isOwner && (
                   <button
                     type="button"
                     onClick={() => {
@@ -227,8 +211,8 @@ export function StoryViewerModal({
                   >
                     <Pencil className="h-3.5 w-3.5" />
                   </button>
-                </div>
-              )}
+                )}
+              </div>
             </div>
           </motion.div>
         </div>

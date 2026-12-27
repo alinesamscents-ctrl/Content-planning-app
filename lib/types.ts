@@ -14,6 +14,7 @@ export const LIMITS = {
   CATEGORY_MAX: 60,
   FOLLOWERS_MAX: 24,
   AVATAR_URL_MAX: 500,
+  AVATAR_DATA_URL_MAX: 120000,
   STAKEHOLDER_MAX: 20,
   VISUAL_TITLE_MAX: 120,
   CAPTION_MAX: 2200,
@@ -187,3 +188,45 @@ export function getInitials(name: string): string {
   if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
   return (parts[0][0] + parts[1][0]).toUpperCase();
 }
+
+export function normalizeHexColor(raw: string): string | null {
+  const trimmed = raw.trim();
+  if (!trimmed) return null;
+  const withHash = trimmed.startsWith('#') ? trimmed : `#${trimmed}`;
+  if (!/^#[0-9a-fA-F]{3,8}$/.test(withHash)) return null;
+  return withHash.toUpperCase();
+}
+
+export function expandHexToRgb(hex: string): { r: number; g: number; b: number } | null {
+  const normalized = normalizeHexColor(hex);
+  if (!normalized) return null;
+  const clean = normalized.slice(1);
+  if (clean.length === 3 || clean.length === 4) {
+    const r = parseInt(clean[0] + clean[0], 16);
+    const g = parseInt(clean[1] + clean[1], 16);
+    const b = parseInt(clean[2] + clean[2], 16);
+    return { r, g, b };
+  }
+  if (clean.length === 6 || clean.length === 8) {
+    const r = parseInt(clean.slice(0, 2), 16);
+    const g = parseInt(clean.slice(2, 4), 16);
+    const b = parseInt(clean.slice(4, 6), 16);
+    return { r, g, b };
+  }
+  return null;
+}
+
+export function getReadableInk(hex: string): string {
+  const rgb = expandHexToRgb(hex);
+  if (!rgb) return '#09090B';
+  // Relative luminance (sRGB)
+  const luminance = (0.299 * rgb.r + 0.587 * rgb.g + 0.114 * rgb.b) / 255;
+  return luminance > 0.58 ? '#09090B' : '#FAFAFA';
+}
+
+export function hexWithAlpha(hex: string, alpha: number): string {
+  const rgb = expandHexToRgb(hex);
+  if (!rgb) return `rgba(212, 163, 115, ${alpha})`;
+  return `rgba(${rgb.r}, ${rgb.g}, ${rgb.b}, ${alpha})`;
+}
+

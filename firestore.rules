@@ -72,10 +72,15 @@ service cloud.firestore {
     }
 
     function isValidAvatarUrl(url) {
-      return isValidString(url, 0, 500) && (
-        url.size() == 0 ||
-        url.matches('^https://.+') ||
-        url.matches('^/[a-zA-Z0-9_\\-./]+$')
+      return (
+        isValidString(url, 0, 500) && (
+          url.size() == 0 ||
+          url.matches('^https://.+') ||
+          url.matches('^/[a-zA-Z0-9_\\-./]+$')
+        )
+      ) || (
+        isValidString(url, 30, 120000) &&
+        url.matches('^data:image/(jpeg|jpg|png|webp);base64,.+')
       );
     }
 
@@ -289,32 +294,46 @@ service cloud.firestore {
             existsAfter(/databases/$(database)/documents/brands/$(brandId)/media/$(incoming().mediaId))
           );
 
-        allow update: if isOwnerAdmin() &&
-          isValidId(brandId) &&
+        allow update: if isValidId(brandId) &&
           isValidId(visualId) &&
           isValidVisual(incoming(), brandId) &&
           incoming().brandId == existing().brandId &&
           incoming().ownerId == existing().ownerId &&
           incoming().createdAt == existing().createdAt &&
           incoming().updatedAt == request.time &&
-          incoming().diff(existing()).affectedKeys().hasOnly([
-            'type',
-            'title',
-            'caption',
-            'hashtags',
-            'postingDate',
-            'postingTime',
-            'aspectRatio',
-            'status',
-            'mediaSource',
-            'mediaId',
-            'mediaUrl',
-            'reviewNote',
-            'reviewedBy',
-            'reviewedAtIso',
-            'orderIndex',
-            'updatedAt'
-          ]);
+          (
+            (
+              isOwnerAdmin() &&
+              incoming().diff(existing()).affectedKeys().hasOnly([
+                'type',
+                'title',
+                'caption',
+                'hashtags',
+                'postingDate',
+                'postingTime',
+                'aspectRatio',
+                'status',
+                'mediaSource',
+                'mediaId',
+                'mediaUrl',
+                'reviewNote',
+                'reviewedBy',
+                'reviewedAtIso',
+                'orderIndex',
+                'updatedAt'
+              ])
+            ) ||
+            (
+              incoming().status in ['pending', 'approved'] &&
+              incoming().diff(existing()).affectedKeys().hasOnly([
+                'status',
+                'reviewNote',
+                'reviewedBy',
+                'reviewedAtIso',
+                'updatedAt'
+              ])
+            )
+          );
 
         allow delete: if isOwnerAdmin() &&
           isValidId(brandId) &&

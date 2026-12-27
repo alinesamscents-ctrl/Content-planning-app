@@ -36,7 +36,6 @@ interface QueuedFile {
   file: File;
   compressed: CompressedImageResult | null;
   error?: string;
-  title: string;
   caption: string;
   postingDate: string;
   postingTime: string;
@@ -69,7 +68,6 @@ function UploadVisualBody({
   const [hashtags, setHashtags] = useState('');
   const [postingDate, setPostingDate] = useState(defaultDate || getTodayIso());
   const [postingTime, setPostingTime] = useState('12:00');
-  const [title, setTitle] = useState('');
   const [caption, setCaption] = useState('');
   const [imageUrl, setImageUrl] = useState('');
   const [queue, setQueue] = useState<QueuedFile[]>([]);
@@ -94,17 +92,12 @@ function UploadVisualBody({
     for (let i = 0; i < files.length; i++) {
       const file = files[i];
       const itemDate = addDaysIso(postingDate, queue.length + i);
-      const baseName = file.name
-        .replace(/\.[^.]+$/, '')
-        .replace(/[_-]+/g, ' ')
-        .slice(0, LIMITS.VISUAL_TITLE_MAX);
       try {
         const compressed = await compressImageForFirestore(file, type);
         added.push({
           id: `${Date.now()}_${i}_${file.name}`,
           file,
           compressed,
-          title: baseName,
           caption,
           postingDate: itemDate,
           postingTime,
@@ -115,7 +108,6 @@ function UploadVisualBody({
           file,
           compressed: null,
           error: err instanceof Error ? err.message : 'Compression failed.',
-          title: baseName,
           caption: '',
           postingDate: itemDate,
           postingTime,
@@ -124,9 +116,6 @@ function UploadVisualBody({
     }
 
     setQueue((prev) => [...prev, ...added]);
-    if (queue.length === 0 && added.length === 1 && !title) {
-      setTitle(added[0].title);
-    }
     setCompressing(false);
   };
 
@@ -150,7 +139,7 @@ function UploadVisualBody({
           brandId: brand.id,
           ownerId: userId,
           type,
-          title: title.trim(),
+          title: '',
           caption: caption.trim(),
           hashtags: hashtags.trim(),
           postingDate,
@@ -187,7 +176,7 @@ function UploadVisualBody({
           brandId: brand.id,
           ownerId: userId,
           type,
-          title: (useSingleFields ? title : item.title).trim(),
+          title: '',
           caption: (useSingleFields ? caption : item.caption || caption).trim(),
           hashtags: hashtags.trim(),
           postingDate: useSingleFields ? postingDate : item.postingDate,
@@ -397,7 +386,7 @@ function UploadVisualBody({
                         {item.compressed ? (
                           <img
                             src={item.compressed.dataUrl}
-                            alt={item.title}
+                            alt="Queued visual"
                             className="h-9 w-9 shrink-0 rounded object-cover"
                           />
                         ) : (
@@ -406,10 +395,7 @@ function UploadVisualBody({
                           </div>
                         )}
                         <div className="min-w-0 flex-1">
-                          <p className="truncate text-xs font-medium text-zinc-200">
-                            {item.file.name}
-                          </p>
-                          <p className="font-mono-tabular text-[11px] text-zinc-500">
+                          <p className="font-mono-tabular text-xs text-zinc-300">
                             {item.compressed
                               ? `${item.compressed.width}×${item.compressed.height} · ${formatBytes(item.compressed.byteEstimate)}`
                               : item.error}
@@ -419,7 +405,7 @@ function UploadVisualBody({
                           type="button"
                           onClick={() => removeQueueItem(item.id)}
                           className="rounded p-1 text-zinc-500 hover:bg-zinc-800 hover:text-zinc-200"
-                          aria-label={`Remove ${item.file.name}`}
+                          aria-label="Remove queued image"
                         >
                           <X className="h-3.5 w-3.5" />
                         </button>
@@ -482,25 +468,6 @@ function UploadVisualBody({
         </div>
 
         <div className="flex flex-col gap-4 p-6 md:col-span-7">
-          <div>
-            <label htmlFor="visual-title" className="mb-1.5 block text-xs font-medium text-zinc-300">
-              Internal Label <span className="text-zinc-600">(optional)</span>
-            </label>
-            <input
-              id="visual-title"
-              type="text"
-              maxLength={LIMITS.VISUAL_TITLE_MAX}
-              value={title}
-              onChange={(e) => setTitle(e.target.value)}
-              placeholder={
-                queue.length > 1
-                  ? 'Each queued file will use its filename'
-                  : 'e.g. Winter Launch Hero'
-              }
-              className="h-10 w-full rounded-lg border border-zinc-800 bg-[#0B0B0F] px-3 text-sm text-zinc-100 placeholder:text-zinc-600 focus:border-zinc-500 focus:outline-none"
-            />
-          </div>
-
           <div className="grid grid-cols-2 gap-3">
             <div>
               <label htmlFor="visual-date" className="mb-1.5 block text-xs font-medium text-zinc-300">

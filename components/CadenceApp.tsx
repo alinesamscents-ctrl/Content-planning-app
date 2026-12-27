@@ -54,6 +54,9 @@ import {
   BrandDoc,
   formatDisplayDate,
   getInitials,
+  getReadableInk,
+  hexWithAlpha,
+  normalizeHexColor,
   STATUS_LABELS,
   STATUS_RING_CLASSES,
   STATUS_TEXT_CLASSES,
@@ -234,7 +237,15 @@ export function CadenceApp() {
   const isOwner = Boolean(
     user && user.emailVerified && user.email?.toLowerCase() === OWNER_EMAIL
   );
-  const reviewerLabel = user?.displayName || user?.email || 'Owner';
+  const reviewerLabel = user
+    ? user.displayName || user.email || (isOwner ? 'Admin' : 'Stakeholder')
+    : 'Stakeholder';
+
+  const themeHex = useMemo(
+    () => normalizeHexColor(activeBrand?.accentColor ?? '') ?? '#D4A373',
+    [activeBrand?.accentColor]
+  );
+  const themeInk = useMemo(() => getReadableInk(themeHex), [themeHex]);
 
   const stats = useMemo(() => {
     let posts = 0;
@@ -258,7 +269,6 @@ export function CadenceApp() {
       if (statusFilter !== 'all' && v.status !== statusFilter) return false;
       if (!q) return true;
       return (
-        v.title.toLowerCase().includes(q) ||
         v.caption.toLowerCase().includes(q) ||
         v.hashtags.toLowerCase().includes(q) ||
         v.postingDate.includes(q)
@@ -343,7 +353,7 @@ export function CadenceApp() {
     status: ApprovalStatus,
     note?: string
   ) => {
-    if (!activeBrand || !isOwner) return;
+    if (!activeBrand) return;
     const current = visuals.find((v) => v.id === visualId);
     const nextNote = note !== undefined ? note : current?.reviewNote ?? '';
     const reviewedAtIso = await updateVisualApproval(
@@ -440,9 +450,16 @@ export function CadenceApp() {
 
   return (
     <MotionConfig reducedMotion="user">
-      <div className="min-h-screen bg-[#09090B] text-zinc-100">
+      <div
+        className="min-h-screen bg-[#09090B] text-zinc-100 transition-colors duration-300"
+        style={{
+          backgroundImage: activeBrand
+            ? `radial-gradient(ellipse 75% 42% at 50% 0%, ${hexWithAlpha(themeHex, 0.14)}, transparent 70%)`
+            : undefined,
+        }}
+      >
         {/* Top Bar Contract: clean 3-zone header */}
-        <header className="sticky top-0 z-30 border-b border-zinc-900 bg-[#09090B]/90 backdrop-blur-md">
+        <header className="sticky top-0 z-30 border-b border-zinc-900 bg-[#09090B]/88 backdrop-blur-md">
           <div className="mx-auto flex h-14 max-w-[1360px] items-center justify-between gap-8 px-4 sm:px-6 lg:px-10">
             <button
               type="button"
@@ -457,10 +474,10 @@ export function CadenceApp() {
                 <>
                   <span className="truncate text-zinc-200">{activeBrand.name}</span>
                   <span aria-hidden="true">/</span>
-                  <span>{isOwner ? 'Owner' : 'View only'}</span>
+                  <span>{isOwner ? 'Admin' : 'Review'}</span>
                 </>
               ) : (
-                <span>{isOwner ? 'Owner workspace' : 'View only'}</span>
+                <span>{isOwner ? 'Admin workspace' : 'Content review'}</span>
               )}
             </div>
 
@@ -471,7 +488,8 @@ export function CadenceApp() {
                     <button
                       type="button"
                       onClick={() => openUpload(viewMode === 'stories' ? 'story' : 'post')}
-                      className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-zinc-100 px-3.5 text-xs font-medium text-zinc-950 transition-colors hover:bg-white whitespace-nowrap shrink-0"
+                      style={{ backgroundColor: themeHex, color: themeInk }}
+                      className="inline-flex h-8 items-center gap-1.5 rounded-lg px-3.5 text-xs font-medium transition-opacity hover:opacity-90 whitespace-nowrap shrink-0"
                     >
                       <Upload className="h-3.5 w-3.5" />
                       <span>Upload</span>
@@ -489,7 +507,7 @@ export function CadenceApp() {
                 </>
               ) : user ? (
                 <>
-                  <span className="hidden text-xs text-zinc-500 sm:inline">View only</span>
+                  <span className="hidden text-xs text-zinc-500 sm:inline">Review access</span>
                   <button
                     type="button"
                     onClick={handleSignOut}
@@ -508,17 +526,19 @@ export function CadenceApp() {
                   className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-zinc-800 bg-[#121216] px-3 text-xs font-medium text-zinc-200 transition-colors hover:border-zinc-700 hover:bg-zinc-900 disabled:opacity-60 whitespace-nowrap shrink-0"
                 >
                   <LogIn className="h-3.5 w-3.5" />
-                  <span>{signingIn ? 'Signing in…' : 'Owner sign in'}</span>
+                  <span>{signingIn ? 'Signing in…' : 'Admin sign in'}</span>
                 </button>
               )}
             </div>
           </div>
 
           {/* Brand Navigation Tabs Bar */}
-          <div className="border-t border-zinc-900/90 bg-[#0B0B0E]">
+          <div className="border-t border-zinc-900/90 bg-[#0B0B0E]/90">
             <div className="no-scrollbar mx-auto flex max-w-[1360px] items-center gap-1 overflow-x-auto px-4 sm:px-6 lg:px-10">
               {brands.map((brand) => {
                 const active = brand.id === activeBrandId;
+                const brandHex = normalizeHexColor(brand.accentColor) ?? '#D4A373';
+                const brandInk = getReadableInk(brandHex);
                 return (
                   <button
                     key={brand.id}
@@ -529,8 +549,8 @@ export function CadenceApp() {
                     }`}
                   >
                     <span
-                      className="flex h-5 w-5 shrink-0 items-center justify-center overflow-hidden rounded-full text-[10px] font-semibold text-zinc-950"
-                      style={{ backgroundColor: brand.accentColor }}
+                      className="flex h-5 w-5 shrink-0 items-center justify-center overflow-hidden rounded-full text-[10px] font-semibold"
+                      style={{ backgroundColor: brandHex, color: brandInk }}
                     >
                       {brand.avatarUrl ? (
                         <img
@@ -548,7 +568,8 @@ export function CadenceApp() {
                       <motion.span
                         layoutId="active-brand-underline"
                         transition={{ type: 'spring', stiffness: 420, damping: 36 }}
-                        className="absolute inset-x-0 bottom-0 h-0.5 bg-zinc-100"
+                        className="absolute inset-x-0 bottom-0 h-0.5"
+                        style={{ backgroundColor: brandHex }}
                       />
                     )}
                   </button>
@@ -616,7 +637,7 @@ export function CadenceApp() {
 
           {user && !isOwner && (
             <div className="mb-6 rounded-xl border border-zinc-800 bg-[#101014] px-4 py-2.5 text-xs text-zinc-400">
-              Signed in with view-only access. Only the workspace owner can add or edit content.
+              You can approve visuals and leave feedback. Adding or editing content is restricted to admin.
             </div>
           )}
 
@@ -661,8 +682,8 @@ export function CadenceApp() {
               </h1>
               <p className="mx-auto mt-3 max-w-md text-sm leading-relaxed text-zinc-400">
                 {isOwner
-                  ? 'Each brand gets its own tab, 3:4 Instagram grid preview, story reel, posting calendar, and shareable read-only link stored in Firebase.'
-                  : 'Content planned and published by the workspace owner will appear here automatically.'}
+                  ? 'Each brand gets its own tab, custom hex theme, 3:4 Instagram grid preview, story reel, posting calendar, and shareable link stored in Firebase.'
+                  : 'Content planned and published by the admin will appear here automatically.'}
               </p>
               {isOwner && (
                 <div className="mt-7 flex flex-col items-center justify-center gap-3 sm:flex-row">
@@ -703,10 +724,11 @@ export function CadenceApp() {
                 <section className="flex flex-col gap-6 border-b border-zinc-900 pb-8 md:flex-row md:items-start md:justify-between">
                   <div className="flex items-start gap-5 sm:gap-7">
                     <div
-                      className="flex h-20 w-20 shrink-0 items-center justify-center overflow-hidden rounded-full text-xl font-semibold text-zinc-950 ring-2 ring-offset-4 ring-offset-[#09090B] sm:h-24 sm:w-24"
+                      className="flex h-20 w-20 shrink-0 items-center justify-center overflow-hidden rounded-full text-xl font-semibold ring-2 ring-offset-4 ring-offset-[#09090B] sm:h-24 sm:w-24"
                       style={{
-                        backgroundColor: activeBrand.avatarUrl ? '#18181b' : activeBrand.accentColor,
-                        boxShadow: `0 0 0 2px ${activeBrand.accentColor}90`,
+                        backgroundColor: activeBrand.avatarUrl ? '#18181b' : themeHex,
+                        color: themeInk,
+                        boxShadow: `0 0 0 2px ${hexWithAlpha(themeHex, 0.65)}, 0 0 28px ${hexWithAlpha(themeHex, 0.18)}`,
                       }}
                     >
                       {activeBrand.avatarUrl ? (
@@ -749,15 +771,11 @@ export function CadenceApp() {
                         </span>
                         <span className="text-emerald-400">{stats.approved} approved</span>
                         <span className="text-amber-400">{stats.pending} pending</span>
-                        {stats.changes > 0 && (
-                          <span className="text-rose-400">{stats.changes} changes</span>
-                        )}
                       </div>
 
                       {activeBrand.category && (
                         <p className="text-xs font-medium text-zinc-500">
                           {activeBrand.category}
-                          {!isOwner ? ' · View only' : ''}
                         </p>
                       )}
 
@@ -795,7 +813,8 @@ export function CadenceApp() {
                         <button
                           type="button"
                           onClick={() => openUpload('post')}
-                          className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-zinc-100 px-3.5 text-xs font-medium text-zinc-950 transition-colors hover:bg-white whitespace-nowrap"
+                          style={{ backgroundColor: themeHex, color: themeInk }}
+                          className="inline-flex h-9 items-center gap-1.5 rounded-lg px-3.5 text-xs font-medium transition-opacity hover:opacity-90 whitespace-nowrap"
                         >
                           <Plus className="h-3.5 w-3.5" />
                           Add Visual
@@ -840,14 +859,14 @@ export function CadenceApp() {
                                 mediaSource={story.mediaSource}
                                 mediaId={story.mediaId}
                                 mediaUrl={story.mediaUrl}
-                                alt={story.title || 'Story preview'}
+                                alt="Story preview"
                                 className="h-full w-full object-cover"
                               />
                             </span>
                           </span>
                           <div className="w-full space-y-0.5">
                             <p className="truncate text-[11px] font-medium text-zinc-200">
-                              {story.title || formatDisplayDate(story.postingDate)}
+                              {formatDisplayDate(story.postingDate)}
                             </p>
                             <p className={`text-[10px] ${STATUS_TEXT_CLASSES[story.status]}`}>
                               {STATUS_LABELS[story.status]}
@@ -879,14 +898,16 @@ export function CadenceApp() {
                           type="button"
                           onClick={() => setViewMode(tab.id)}
                           className={`relative inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-medium transition-colors whitespace-nowrap ${
-                            active ? 'text-zinc-950' : 'text-zinc-400 hover:text-zinc-100'
+                            active ? '' : 'text-zinc-400 hover:text-zinc-100'
                           }`}
+                          style={active ? { color: themeInk } : undefined}
                         >
                           {active && (
                             <motion.span
                               layoutId="view-switcher-pill"
                               transition={{ type: 'spring', stiffness: 420, damping: 36 }}
-                              className="absolute inset-0 rounded-md bg-zinc-100"
+                              className="absolute inset-0 rounded-md"
+                              style={{ backgroundColor: themeHex }}
                             />
                           )}
                           <Icon className="relative z-10 h-3.5 w-3.5" />
@@ -904,7 +925,6 @@ export function CadenceApp() {
                           { id: 'all', label: 'All' },
                           { id: 'pending', label: 'Pending' },
                           { id: 'approved', label: 'Approved' },
-                          { id: 'changes_requested', label: 'Changes' },
                           { id: 'draft', label: 'Draft' },
                         ] as const
                       ).map((f) => {
@@ -914,11 +934,19 @@ export function CadenceApp() {
                             key={f.id}
                             type="button"
                             onClick={() => setStatusFilter(f.id)}
-                            className={`rounded-md px-2.5 py-1 text-xs font-medium transition-colors whitespace-nowrap ${
+                            className={`rounded-md border px-2.5 py-1 text-xs font-medium transition-colors whitespace-nowrap ${
                               active
-                                ? 'bg-zinc-800 text-zinc-100'
-                                : 'text-zinc-500 hover:text-zinc-300'
+                                ? 'text-zinc-50'
+                                : 'border-transparent text-zinc-500 hover:text-zinc-300'
                             }`}
+                            style={
+                              active
+                                ? {
+                                    backgroundColor: hexWithAlpha(themeHex, 0.18),
+                                    borderColor: hexWithAlpha(themeHex, 0.4),
+                                  }
+                                : undefined
+                            }
                           >
                             {f.label}
                           </button>
@@ -1017,18 +1045,13 @@ export function CadenceApp() {
                                 mediaSource={story.mediaSource}
                                 mediaId={story.mediaId}
                                 mediaUrl={story.mediaUrl}
-                                alt={story.title || 'Story frame'}
+                                alt={story.caption || 'Story frame'}
                                 className="h-full w-full object-cover transition-transform duration-500 group-hover:scale-[1.03]"
                               />
                               <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/85 via-black/35 to-transparent p-3 pt-10">
                                 <p className="font-mono-tabular text-[11px] text-zinc-200">
                                   {formatDisplayDate(story.postingDate)} · {story.postingTime}
                                 </p>
-                                {story.title && (
-                                  <p className="mt-0.5 truncate text-xs font-semibold text-white">
-                                    {story.title}
-                                  </p>
-                                )}
                               </div>
                             </button>
 
@@ -1040,19 +1063,17 @@ export function CadenceApp() {
                                 {STATUS_LABELS[story.status]}
                               </span>
                               <div className="flex items-center gap-1">
-                                {isOwner && (
-                                  <button
-                                    type="button"
-                                    onClick={() => handleUpdateApproval(story.id, 'approved')}
-                                    className={`rounded px-2 py-1 text-[11px] font-medium transition-colors ${
-                                      story.status === 'approved'
-                                        ? 'bg-emerald-500/20 text-emerald-300'
-                                        : 'text-zinc-400 hover:bg-zinc-800 hover:text-zinc-100'
-                                    }`}
-                                  >
-                                    {story.status === 'approved' ? 'Approved' : 'Approve'}
-                                  </button>
-                                )}
+                                <button
+                                  type="button"
+                                  onClick={() => handleUpdateApproval(story.id, 'approved')}
+                                  className={`rounded px-2 py-1 text-[11px] font-medium transition-colors ${
+                                    story.status === 'approved'
+                                      ? 'bg-emerald-500/20 text-emerald-300'
+                                      : 'text-zinc-400 hover:bg-zinc-800 hover:text-zinc-100'
+                                  }`}
+                                >
+                                  {story.status === 'approved' ? 'Approved' : 'Approve'}
+                                </button>
                                 <button
                                   type="button"
                                   onClick={() => setSelectedVisualId(story.id)}
@@ -1142,7 +1163,7 @@ export function CadenceApp() {
                               mediaSource={post.mediaSource}
                               mediaId={post.mediaId}
                               mediaUrl={post.mediaUrl}
-                              alt={post.title || post.caption || activeBrand.name}
+                              alt={post.caption || activeBrand.name}
                               className="h-full w-full object-cover"
                             />
                           </button>
@@ -1171,34 +1192,21 @@ export function CadenceApp() {
                               </div>
                             )}
 
-                            <div
-                              className={`flex flex-wrap items-center gap-2 border-t border-zinc-800/80 pt-3 ${
-                                isOwner ? 'justify-between' : 'justify-end'
-                              }`}
-                            >
-                              {isOwner && (
-                                <div className="flex items-center gap-2">
-                                  <button
-                                    type="button"
-                                    onClick={() => handleUpdateApproval(post.id, 'approved')}
-                                    className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-medium transition-colors whitespace-nowrap ${
-                                      post.status === 'approved'
-                                        ? 'bg-emerald-500 text-zinc-950'
-                                        : 'border border-emerald-500/30 bg-emerald-500/10 text-emerald-300 hover:bg-emerald-500/20'
-                                    }`}
-                                  >
-                                    <CheckCircle2 className="h-3.5 w-3.5" />
-                                    {post.status === 'approved' ? 'Approved' : 'Approve'}
-                                  </button>
-                                  <button
-                                    type="button"
-                                    onClick={() => handleUpdateApproval(post.id, 'changes_requested')}
-                                    className="inline-flex items-center gap-1.5 rounded-lg border border-zinc-800 px-3 py-1.5 text-xs font-medium text-zinc-300 transition-colors hover:border-zinc-700 hover:bg-zinc-900 whitespace-nowrap"
-                                  >
-                                    Changes
-                                  </button>
-                                </div>
-                              )}
+                            <div className="flex flex-wrap items-center justify-between gap-2 border-t border-zinc-800/80 pt-3">
+                              <div className="flex items-center gap-2">
+                                <button
+                                  type="button"
+                                  onClick={() => handleUpdateApproval(post.id, 'approved')}
+                                  className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-medium transition-colors whitespace-nowrap ${
+                                    post.status === 'approved'
+                                      ? 'bg-emerald-500 text-zinc-950'
+                                      : 'border border-emerald-500/30 bg-emerald-500/10 text-emerald-300 hover:bg-emerald-500/20'
+                                  }`}
+                                >
+                                  <CheckCircle2 className="h-3.5 w-3.5" />
+                                  {post.status === 'approved' ? 'Approved' : 'Approve'}
+                                </button>
+                              </div>
                               <div className="flex items-center gap-1">
                                 <button
                                   type="button"
@@ -1241,7 +1249,7 @@ export function CadenceApp() {
                         {visuals.length === 0
                           ? isOwner
                             ? 'Upload posts and stories with posting dates and captions. Everything is saved in Firebase.'
-                            : 'Scheduled posts added by the workspace owner will appear here.'
+                            : 'Scheduled posts added by the admin will appear here.'
                           : 'Try clearing the search query or selecting All statuses.'}
                       </p>
                       {isOwner && visuals.length === 0 && (
@@ -1281,14 +1289,14 @@ export function CadenceApp() {
                             type="button"
                             onClick={() => setSelectedVisualId(post.id)}
                             className="block h-full w-full text-left focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-zinc-100"
-                            aria-label={`Inspect ${post.title || 'post'} scheduled ${post.postingDate}`}
+                            aria-label={`Inspect post scheduled ${post.postingDate}`}
                           >
                             <MediaImage
                               brandId={activeBrand.id}
                               mediaSource={post.mediaSource}
                               mediaId={post.mediaId}
                               mediaUrl={post.mediaUrl}
-                              alt={post.title || post.caption || activeBrand.name}
+                              alt={post.caption || activeBrand.name}
                               className="h-full w-full object-cover transition-transform duration-500 ease-out group-hover:scale-[1.03]"
                             />
 
@@ -1327,52 +1335,39 @@ export function CadenceApp() {
                                 onClick={() => setSelectedVisualId(post.id)}
                                 className="pointer-events-auto line-clamp-3 cursor-pointer text-xs leading-relaxed text-zinc-100"
                               >
-                                {post.caption || post.title || 'Click to add caption or review.'}
+                                {post.caption || 'Click to open details.'}
                               </p>
                               <div className="pointer-events-auto flex items-center gap-1.5">
-                                {isOwner ? (
-                                  <>
-                                    <button
-                                      type="button"
-                                      onClick={(e) => {
-                                        e.stopPropagation();
-                                        handleUpdateApproval(
-                                          post.id,
-                                          post.status === 'approved' ? 'pending' : 'approved'
-                                        );
-                                      }}
-                                      className={`inline-flex flex-1 items-center justify-center gap-1 rounded-md px-2.5 py-1.5 text-[11px] font-medium transition-colors whitespace-nowrap ${
-                                        post.status === 'approved'
-                                          ? 'bg-emerald-500 text-zinc-950'
-                                          : 'bg-zinc-100 text-zinc-950 hover:bg-white'
-                                      }`}
-                                    >
-                                      <CheckCircle2 className="h-3 w-3" />
-                                      {post.status === 'approved' ? 'Approved' : 'Approve'}
-                                    </button>
-                                    <button
-                                      type="button"
-                                      onClick={(e) => {
-                                        e.stopPropagation();
-                                        handleDeleteVisual(post);
-                                      }}
-                                      className="inline-flex h-7 w-7 items-center justify-center rounded-md bg-zinc-900/90 text-zinc-300 transition-colors hover:bg-rose-600 hover:text-white"
-                                      aria-label="Remove visual"
-                                      title="Remove visual"
-                                    >
-                                      <Trash2 className="h-3.5 w-3.5" />
-                                    </button>
-                                  </>
-                                ) : (
+                                <button
+                                  type="button"
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    handleUpdateApproval(
+                                      post.id,
+                                      post.status === 'approved' ? 'pending' : 'approved'
+                                    );
+                                  }}
+                                  className={`inline-flex flex-1 items-center justify-center gap-1 rounded-md px-2.5 py-1.5 text-[11px] font-medium transition-colors whitespace-nowrap ${
+                                    post.status === 'approved'
+                                      ? 'bg-emerald-500 text-zinc-950'
+                                      : 'bg-zinc-100 text-zinc-950 hover:bg-white'
+                                  }`}
+                                >
+                                  <CheckCircle2 className="h-3 w-3" />
+                                  {post.status === 'approved' ? 'Approved' : 'Approve'}
+                                </button>
+                                {isOwner && (
                                   <button
                                     type="button"
                                     onClick={(e) => {
                                       e.stopPropagation();
-                                      setSelectedVisualId(post.id);
+                                      handleDeleteVisual(post);
                                     }}
-                                    className="inline-flex flex-1 items-center justify-center rounded-md bg-zinc-100 px-2.5 py-1.5 text-[11px] font-medium text-zinc-950 transition-colors hover:bg-white whitespace-nowrap"
+                                    className="inline-flex h-7 w-7 items-center justify-center rounded-md bg-zinc-900/90 text-zinc-300 transition-colors hover:bg-rose-600 hover:text-white"
+                                    aria-label="Remove visual"
+                                    title="Remove visual"
                                   >
-                                    Open
+                                    <Trash2 className="h-3.5 w-3.5" />
                                   </button>
                                 )}
                               </div>
