@@ -1,7 +1,6 @@
 'use client';
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import Image from 'next/image';
 import { AnimatePresence, MotionConfig, motion } from 'motion/react';
 import {
   Plus,
@@ -31,6 +30,7 @@ import {
   ChevronLeft,
   ChevronRight,
   RotateCcw,
+  Instagram,
 } from 'lucide-react';
 import { useFirebaseAuth } from './FirebaseProvider';
 import { BrandModal } from './BrandModal';
@@ -708,17 +708,9 @@ export function CadenceApp() {
               type="button"
               onClick={() => setViewMode('grid')}
               aria-label="Home"
-              className="flex shrink-0 items-center transition-opacity hover:opacity-85"
+              className="flex shrink-0 items-center text-zinc-100 transition-opacity hover:opacity-80"
             >
-              <Image
-                src="/assets/aistudio/logo-white_a463b195.png"
-                alt="Logo"
-                width={617}
-                height={485}
-                priority
-                referrerPolicy="no-referrer"
-                className="h-9 w-auto object-contain"
-              />
+              <Instagram className="h-6 w-6" aria-hidden="true" />
             </button>
 
             <div className="hidden min-w-0 items-center gap-2 text-xs text-zinc-500 md:flex">
