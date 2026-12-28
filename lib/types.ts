@@ -236,6 +236,43 @@ export function getTodayIso(): string {
   return `${y}-${m}-${d}`;
 }
 
+export function sortStoriesByClosestDate(stories: VisualDoc[]): VisualDoc[] {
+  return [...stories].sort((a, b) => {
+    const aHasDate = Boolean(a.postingDate && PATTERNS.DATE.test(a.postingDate));
+    const bHasDate = Boolean(b.postingDate && PATTERNS.DATE.test(b.postingDate));
+
+    // Scheduled stories always come before unscheduled stories (left to right)
+    if (aHasDate !== bHasDate) {
+      return aHasDate ? -1 : 1;
+    }
+
+    if (aHasDate && bHasDate) {
+      const dateCmp = a.postingDate.localeCompare(b.postingDate);
+      if (dateCmp !== 0) return dateCmp;
+    }
+
+    // Same date (or both unscheduled): earliest time first, no-time after timed
+    const aHasTime = Boolean(a.postingTime && PATTERNS.TIME.test(a.postingTime));
+    const bHasTime = Boolean(b.postingTime && PATTERNS.TIME.test(b.postingTime));
+    if (aHasTime !== bHasTime) {
+      return aHasTime ? -1 : 1;
+    }
+    if (aHasTime && bHasTime) {
+      const timeCmp = a.postingTime.localeCompare(b.postingTime);
+      if (timeCmp !== 0) return timeCmp;
+    }
+
+    // Tie-break: earliest created first (1st story on left, 2nd on right, etc.)
+    const aCreated = a.createdAt?.toMillis?.() ?? 0;
+    const bCreated = b.createdAt?.toMillis?.() ?? 0;
+    if (aCreated && bCreated && aCreated !== bCreated) {
+      return aCreated - bCreated;
+    }
+
+    return a.orderIndex - b.orderIndex;
+  });
+}
+
 export function addDaysIso(isoDate: string, days: number): string {
   const [y, m, d] = isoDate.split('-').map(Number);
   const dt = new Date(Date.UTC(y, m - 1, d + days));

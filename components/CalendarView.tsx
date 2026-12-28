@@ -11,6 +11,7 @@ interface CalendarViewProps {
   isOwner: boolean;
   onSelectVisual: (visual: VisualDoc) => void;
   onQuickAddDate: (isoDate: string) => void;
+  hasComment?: (visual: VisualDoc) => boolean;
 }
 
 const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
@@ -21,6 +22,7 @@ export function CalendarView({
   isOwner,
   onSelectVisual,
   onQuickAddDate,
+  hasComment,
 }: CalendarViewProps) {
   const initialDate = useMemo(() => {
     if (visuals.length > 0 && /^\d{4}-\d{2}-\d{2}$/.test(visuals[0].postingDate)) {
@@ -215,6 +217,13 @@ export function CalendarView({
                         ) : item.status === 'pending' ? (
                           <Clock className="h-2.5 w-2.5 text-amber-400" />
                         ) : null}
+                        {hasComment?.(item) && (
+                          <span
+                            className="h-2 w-2 shrink-0 rounded-full bg-yellow-400"
+                            title="Has comments"
+                            aria-label="Has comments"
+                          />
+                        )}
                       </div>
                     </div>
                   </button>

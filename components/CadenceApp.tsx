@@ -49,6 +49,7 @@ import {
   deleteVisual,
   loadAllPublicBrands,
   loadBrandVisuals,
+  loadVisualIdsWithComments,
   resetPostsGridOrder,
   savePostsGridOrder,
   seedSampleBrand,
@@ -70,6 +71,7 @@ import {
   getVisualSlides,
   hexWithAlpha,
   normalizeHexColor,
+  sortStoriesByClosestDate,
   STATUS_LABELS,
   STATUS_RING_CLASSES,
   STATUS_TEXT_CLASSES,
@@ -121,6 +123,10 @@ export function CadenceApp() {
   const [draggedId, setDraggedId] = useState<string | null>(null);
   const [dragOverId, setDragOverId] = useState<string | null>(null);
   const [savingOrder, setSavingOrder] = useState(false);
+  const [commentedState, setCommentedState] = useState<{ brandId: string; ids: Set<string> }>({
+    brandId: '',
+    ids: new Set(),
+  });
 
   const draggedIdRef = useRef<string | null>(null);
   const initialBrandParamRef = useRef<string | null>(null);
@@ -259,6 +265,55 @@ export function CadenceApp() {
     ? user.displayName || user.email || (isOwner ? 'Admin' : 'Stakeholder')
     : 'Stakeholder';
 
+  const visualIdsKey = useMemo(
+    () =>
+      visuals
+        .map((v) => v.id)
+        .sort()
+        .join(','),
+    [visuals]
+  );
+
+  // Check which posts/stories have comments (admin only, using lightweight count queries)
+  useEffect(() => {
+    if (!isOwner || !activeBrandId || !visualIdsKey) return;
+    let cancelled = false;
+    const ids = visualIdsKey.split(',').filter(Boolean);
+    loadVisualIdsWithComments(activeBrandId, ids).then((found) => {
+      if (!cancelled) {
+        setCommentedState({ brandId: activeBrandId, ids: found });
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [isOwner, activeBrandId, visualIdsKey]);
+
+  const hasComment = useCallback(
+    (v: VisualDoc) => {
+      if (!isOwner || !activeBrandId) return false;
+      if (v.reviewNote && v.reviewNote.trim().length > 0) return true;
+      return commentedState.brandId === activeBrandId && commentedState.ids.has(v.id);
+    },
+    [isOwner, activeBrandId, commentedState]
+  );
+
+  const handleCommentsPresenceChange = useCallback(
+    (visualId: string, present: boolean) => {
+      if (!activeBrandId) return;
+      setCommentedState((prev) => {
+        const baseIds = prev.brandId === activeBrandId ? prev.ids : new Set<string>();
+        const alreadyHas = baseIds.has(visualId);
+        if (present === alreadyHas && prev.brandId === activeBrandId) return prev;
+        const nextIds = new Set(baseIds);
+        if (present) nextIds.add(visualId);
+        else nextIds.delete(visualId);
+        return { brandId: activeBrandId, ids: nextIds };
+      });
+    },
+    [activeBrandId]
+  );
+
   const themeHex = useMemo(
     () => normalizeHexColor(activeBrand?.accentColor ?? '') ?? '#D4A373',
     [activeBrand?.accentColor]
@@ -337,12 +392,12 @@ export function CadenceApp() {
   }, [reordering, displayedGridPosts, allPostVisuals]);
 
   const storyVisuals = useMemo(
-    () => visuals.filter((v) => v.type === 'story'),
+    () => sortStoriesByClosestDate(visuals.filter((v) => v.type === 'story')),
     [visuals]
   );
 
   const filteredStoryVisuals = useMemo(
-    () => filteredVisuals.filter((v) => v.type === 'story'),
+    () => sortStoriesByClosestDate(filteredVisuals.filter((v) => v.type === 'story')),
     [filteredVisuals]
   );
 
@@ -1047,19 +1102,28 @@ export function CadenceApp() {
                           onClick={() => setStoryViewerIndex(idx)}
                           className="group flex w-16 shrink-0 flex-col items-center gap-2 text-center"
                         >
-                          <span
-                            className={`rounded-full bg-gradient-to-tr p-[2.5px] transition-transform duration-200 group-hover:scale-105 ${STATUS_RING_CLASSES[story.status]}`}
-                          >
-                            <span className="block h-[59px] w-[59px] overflow-hidden rounded-full border-2 border-[#09090B] bg-zinc-900">
-                              <MediaImage
-                                brandId={activeBrand.id}
-                                mediaSource={story.mediaSource}
-                                mediaId={story.mediaId}
-                                mediaUrl={story.mediaUrl}
-                                alt="Story preview"
-                                className="h-full w-full object-cover"
-                              />
+                          <span className="relative inline-flex">
+                            <span
+                              className={`rounded-full bg-gradient-to-tr p-[2.5px] transition-transform duration-200 group-hover:scale-105 ${STATUS_RING_CLASSES[story.status]}`}
+                            >
+                              <span className="block h-[59px] w-[59px] overflow-hidden rounded-full border-2 border-[#09090B] bg-zinc-900">
+                                <MediaImage
+                                  brandId={activeBrand.id}
+                                  mediaSource={story.mediaSource}
+                                  mediaId={story.mediaId}
+                                  mediaUrl={story.mediaUrl}
+                                  alt="Story preview"
+                                  className="h-full w-full object-cover"
+                                />
+                              </span>
                             </span>
+                            {hasComment(story) && (
+                              <span
+                                className="absolute right-0.5 top-0.5 h-2.5 w-2.5 rounded-full bg-yellow-400 ring-2 ring-[#09090B]"
+                                title="Has comments"
+                                aria-label="Has comments"
+                              />
+                            )}
                           </span>
                           <div className="w-full space-y-0.5">
                             <p className="truncate text-[11px] font-medium text-zinc-200">
@@ -1210,6 +1274,7 @@ export function CadenceApp() {
                     isOwner={isOwner}
                     onSelectVisual={(v) => setSelectedVisualId(v.id)}
                     onQuickAddDate={(iso) => openUpload('post', iso)}
+                    hasComment={isOwner ? hasComment : undefined}
                   />
                 ) : viewMode === 'stories' ? (
                   filteredStoryVisuals.length === 0 ? (
@@ -1254,6 +1319,13 @@ export function CadenceApp() {
                                 alt={story.caption || 'Story frame'}
                                 className="h-full w-full object-cover transition-transform duration-500 group-hover:scale-[1.03]"
                               />
+                              {hasComment(story) && (
+                                <span
+                                  className="pointer-events-none absolute left-2.5 top-2.5 h-2.5 w-2.5 rounded-full bg-yellow-400 shadow-sm ring-2 ring-black/60"
+                                  title="Has comments"
+                                  aria-label="Has comments"
+                                />
+                              )}
                               <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/85 via-black/35 to-transparent p-3 pt-10">
                                 <p className="font-mono-tabular text-[11px] text-zinc-200">
                                   {formatScheduleLabel(story.postingDate, story.postingTime)}
@@ -1348,12 +1420,21 @@ export function CadenceApp() {
                                 </p>
                               </div>
                             </div>
-                            <span
-                              className={`inline-flex items-center gap-1 text-[11px] font-medium ${STATUS_TEXT_CLASSES[post.status]}`}
-                            >
-                              <StatusIcon status={post.status} className="h-3.5 w-3.5" />
-                              {STATUS_LABELS[post.status]}
-                            </span>
+                            <div className="flex items-center gap-2">
+                              {hasComment(post) && (
+                                <span
+                                  className="h-2.5 w-2.5 shrink-0 rounded-full bg-yellow-400"
+                                  title="Has comments"
+                                  aria-label="Has comments"
+                                />
+                              )}
+                              <span
+                                className={`inline-flex items-center gap-1 text-[11px] font-medium ${STATUS_TEXT_CLASSES[post.status]}`}
+                              >
+                                <StatusIcon status={post.status} className="h-3.5 w-3.5" />
+                                {STATUS_LABELS[post.status]}
+                              </span>
+                            </div>
                           </div>
 
                           {/* Image / Carousel */}
@@ -1656,12 +1737,21 @@ export function CadenceApp() {
                                   />
 
                                   <div className="pointer-events-none absolute inset-x-0 top-0 flex items-center justify-between p-1.5 sm:p-2.5">
-                                    <span
-                                      className="inline-flex h-6 min-w-6 items-center justify-center rounded-md px-1.5 font-mono-tabular text-[11px] font-semibold shadow-sm"
-                                      style={{ backgroundColor: themeHex, color: themeInk }}
-                                    >
-                                      {idx + 1}
-                                    </span>
+                                    <div className="flex items-center gap-1.5">
+                                      <span
+                                        className="inline-flex h-6 min-w-6 items-center justify-center rounded-md px-1.5 font-mono-tabular text-[11px] font-semibold shadow-sm"
+                                        style={{ backgroundColor: themeHex, color: themeInk }}
+                                      >
+                                        {idx + 1}
+                                      </span>
+                                      {hasComment(post) && (
+                                        <span
+                                          className="h-2.5 w-2.5 shrink-0 rounded-full bg-yellow-400 shadow-sm ring-2 ring-black/60"
+                                          title="Has comments"
+                                          aria-label="Has comments"
+                                        />
+                                      )}
+                                    </div>
                                     <span className="inline-flex h-6 w-6 items-center justify-center rounded-md bg-black/60 text-zinc-100 backdrop-blur-sm">
                                       <GripVertical className="h-3.5 w-3.5" />
                                     </span>
@@ -1707,6 +1797,13 @@ export function CadenceApp() {
                                     className="absolute inset-0 block h-full w-full text-left focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-zinc-100"
                                     aria-label={`Inspect ${isCarousel ? `carousel (${slideCount} slides)` : 'post'}${post.postingDate ? ` scheduled ${post.postingDate}` : ''}`}
                                   >
+                                    {hasComment(post) && (
+                                      <span
+                                        className="pointer-events-none absolute left-2 top-2 h-2.5 w-2.5 rounded-full bg-yellow-400 shadow-sm ring-2 ring-black/60"
+                                        title="Has comments"
+                                        aria-label="Has comments"
+                                      />
+                                    )}
                                     {isCarousel && (
                                       <span
                                         className="pointer-events-none absolute right-2 top-2 inline-flex h-6 w-6 items-center justify-center rounded-full bg-black/55 text-white backdrop-blur-sm transition-opacity duration-200 group-hover:opacity-0"
@@ -1847,6 +1944,7 @@ export function CadenceApp() {
               setStoryViewerIndex(idx);
             }
           }}
+          onCommentsPresenceChange={handleCommentsPresenceChange}
         />
 
         <StoryViewerModal

@@ -103,7 +103,7 @@ export function StoryViewerModal({
             animate={{ opacity: 1, scale: 1 }}
             exit={{ opacity: 0, scale: 0.96 }}
             transition={{ duration: 0.2, ease: [0.16, 1, 0.3, 1] }}
-            className="relative flex aspect-[9/16] max-h-[86vh] w-full max-w-[400px] flex-col overflow-hidden rounded-2xl border border-zinc-800 bg-zinc-950 shadow-2xl"
+            className="relative aspect-[9/16] w-[min(calc(100vw_-_2rem),420px,calc(86dvh_*_9_/_16))] shrink-0 overflow-hidden rounded-2xl border border-zinc-800 bg-zinc-950 shadow-2xl"
           >
             <MediaImage
               brandId={brand.id}
@@ -111,7 +111,7 @@ export function StoryViewerModal({
               mediaId={activeStory.mediaId}
               mediaUrl={activeStory.mediaUrl}
               alt={activeStory.caption || 'Story visual'}
-              className="h-full w-full object-cover"
+              className="absolute inset-0 h-full w-full object-cover"
             />
 
             {/* Top Progress & Brand Overlay */}

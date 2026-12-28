@@ -4,6 +4,7 @@ import {
   collection,
   deleteField,
   doc,
+  getCountFromServer,
   getDoc,
   getDocs,
   limit,
@@ -592,6 +593,29 @@ export async function updateVisualCaption(
   } catch (error) {
     handleFirestoreError(error, OperationType.UPDATE, path);
   }
+}
+
+export async function loadVisualIdsWithComments(
+  brandId: string,
+  visualIds: string[]
+): Promise<Set<string>> {
+  const result = new Set<string>();
+  if (!brandId || visualIds.length === 0) return result;
+  await Promise.all(
+    visualIds.map(async (visualId) => {
+      try {
+        const snap = await getCountFromServer(
+          collection(db, 'brands', brandId, 'visuals', visualId, 'comments')
+        );
+        if (snap.data().count > 0) {
+          result.add(visualId);
+        }
+      } catch {
+        // Skip individual count failures so the grid stays responsive
+      }
+    })
+  );
+  return result;
 }
 
 export async function loadVisualComments(

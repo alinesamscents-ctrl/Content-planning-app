@@ -68,6 +68,7 @@ interface VisualDetailModalProps {
   ) => Promise<void>;
   onDelete: (visual: VisualDoc) => Promise<void>;
   onOpenStoryViewer?: (visual: VisualDoc) => void;
+  onCommentsPresenceChange?: (visualId: string, hasComments: boolean) => void;
 }
 
 function VisualDetailBody({
@@ -81,6 +82,7 @@ function VisualDetailBody({
   onUpdateApproval,
   onDelete,
   onOpenStoryViewer,
+  onCommentsPresenceChange,
 }: {
   visual: VisualDoc;
   brand: BrandDoc;
@@ -96,6 +98,7 @@ function VisualDetailBody({
   ) => Promise<void>;
   onDelete: (visual: VisualDoc) => Promise<void>;
   onOpenStoryViewer?: (visual: VisualDoc) => void;
+  onCommentsPresenceChange?: (visualId: string, hasComments: boolean) => void;
 }) {
   const [caption, setCaption] = useState(visual.caption);
   const [hashtags, setHashtags] = useState(visual.hashtags);
@@ -134,7 +137,13 @@ function VisualDetailBody({
     let cancelled = false;
     loadVisualComments(brand.id, visual.id)
       .then((list) => {
-        if (!cancelled) setComments(list);
+        if (!cancelled) {
+          setComments(list);
+          onCommentsPresenceChange?.(
+            visual.id,
+            list.length > 0 || visual.reviewNote.trim().length > 0
+          );
+        }
       })
       .catch(() => {
         // leave empty on transient load failure
@@ -145,7 +154,7 @@ function VisualDetailBody({
     return () => {
       cancelled = true;
     };
-  }, [brand.id, visual.id]);
+  }, [brand.id, visual.id, visual.reviewNote, onCommentsPresenceChange]);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -243,6 +252,7 @@ function VisualDetailBody({
       );
       setComments((prev) => [...prev, created]);
       setCommentText('');
+      onCommentsPresenceChange?.(visual.id, true);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to post comment.');
     } finally {
@@ -256,7 +266,12 @@ function VisualDetailBody({
     setError(null);
     try {
       await deleteVisualComment(brand.id, visual.id, commentId);
-      setComments((prev) => prev.filter((c) => c.id !== commentId));
+      const next = comments.filter((c) => c.id !== commentId);
+      setComments(next);
+      onCommentsPresenceChange?.(
+        visual.id,
+        next.length > 0 || visual.reviewNote.trim().length > 0
+      );
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to delete comment.');
     } finally {
@@ -820,6 +835,7 @@ export function VisualDetailModal({
   onUpdateApproval,
   onDelete,
   onOpenStoryViewer,
+  onCommentsPresenceChange,
 }: VisualDetailModalProps) {
   return (
     <AnimatePresence>
@@ -850,6 +866,7 @@ export function VisualDetailModal({
             onUpdateApproval={onUpdateApproval}
             onDelete={onDelete}
             onOpenStoryViewer={onOpenStoryViewer}
+            onCommentsPresenceChange={onCommentsPresenceChange}
           />
         </div>
       )}
