@@ -26,6 +26,11 @@ import {
   ExternalLink,
   X,
   Layers,
+  ArrowUpDown,
+  GripVertical,
+  ChevronLeft,
+  ChevronRight,
+  RotateCcw,
 } from 'lucide-react';
 import { useFirebaseAuth } from './FirebaseProvider';
 import { BrandModal } from './BrandModal';
@@ -44,10 +49,13 @@ import {
   deleteVisual,
   loadAllPublicBrands,
   loadBrandVisuals,
+  resetPostsGridOrder,
+  savePostsGridOrder,
   seedSampleBrand,
   sortVisuals,
   updateBrand,
   updateVisualApproval,
+  updateVisualCaption,
   updateVisualDetails,
   type CreateBrandInput,
   type UpdateVisualDetailsInput,
@@ -90,7 +98,6 @@ export function CadenceApp() {
   const [visualsLoading, setVisualsLoading] = useState(false);
 
   const [viewMode, setViewMode] = useState<ViewMode>('grid');
-  const [gridRatio, setGridRatio] = useState<'3:4' | '1:1'>('3:4');
   const [statusFilter, setStatusFilter] = useState<'all' | ApprovalStatus>('all');
   const [searchQuery, setSearchQuery] = useState('');
 
@@ -109,7 +116,13 @@ export function CadenceApp() {
   const [loadError, setLoadError] = useState<string | null>(null);
   const [copiedHost, setCopiedHost] = useState(false);
   const [dismissedAuthError, setDismissedAuthError] = useState<string | null>(null);
+  const [reordering, setReordering] = useState(false);
+  const [draftOrderIds, setDraftOrderIds] = useState<string[]>([]);
+  const [draggedId, setDraggedId] = useState<string | null>(null);
+  const [dragOverId, setDragOverId] = useState<string | null>(null);
+  const [savingOrder, setSavingOrder] = useState(false);
 
+  const draggedIdRef = useRef<string | null>(null);
   const initialBrandParamRef = useRef<string | null>(null);
 
   useEffect(() => {
@@ -281,10 +294,47 @@ export function CadenceApp() {
     });
   }, [visuals, statusFilter, searchQuery]);
 
+  const allPostVisuals = useMemo(
+    () => visuals.filter((v) => v.type === 'post'),
+    [visuals]
+  );
+
+  const hasCustomGridOrder = useMemo(
+    () => allPostVisuals.some((v) => typeof v.gridOrder === 'number'),
+    [allPostVisuals]
+  );
+
   const postVisuals = useMemo(
     () => filteredVisuals.filter((v) => v.type === 'post'),
     [filteredVisuals]
   );
+
+  const displayedGridPosts = useMemo(() => {
+    if (!reordering) return postVisuals;
+    const byId = new Map(allPostVisuals.map((v) => [v.id, v]));
+    const ordered: VisualDoc[] = [];
+    const seen = new Set<string>();
+    for (const id of draftOrderIds) {
+      const item = byId.get(id);
+      if (item && !seen.has(id)) {
+        ordered.push(item);
+        seen.add(id);
+      }
+    }
+    // Always preserve every post even if the list updates while reordering
+    for (const v of allPostVisuals) {
+      if (!seen.has(v.id)) {
+        ordered.push(v);
+      }
+    }
+    return ordered;
+  }, [reordering, postVisuals, allPostVisuals, draftOrderIds]);
+
+  const hasOrderChanges = useMemo(() => {
+    if (!reordering) return false;
+    if (displayedGridPosts.length !== allPostVisuals.length) return false;
+    return displayedGridPosts.some((v, idx) => v.id !== allPostVisuals[idx]?.id);
+  }, [reordering, displayedGridPosts, allPostVisuals]);
 
   const storyVisuals = useMemo(
     () => visuals.filter((v) => v.type === 'story'),
@@ -353,6 +403,15 @@ export function CadenceApp() {
     pushToast('Saved changes.', 'success');
   };
 
+  const handleSaveCaption = async (visualId: string, caption: string) => {
+    if (!activeBrand) return;
+    const savedCaption = await updateVisualCaption(activeBrand.id, visualId, caption);
+    setVisuals((prev) =>
+      prev.map((v) => (v.id === visualId ? { ...v, caption: savedCaption } : v))
+    );
+    pushToast('Caption saved.', 'success');
+  };
+
   const handleUpdateApproval = async (
     visualId: string,
     status: ApprovalStatus,
@@ -381,12 +440,15 @@ export function CadenceApp() {
           : v
       )
     );
+    const wasApproved = current?.status === 'approved';
     pushToast(
       status === 'approved'
         ? 'Marked as approved.'
         : status === 'changes_requested'
           ? 'Requested changes.'
-          : `Status set to ${STATUS_LABELS[status]}.`,
+          : wasApproved && status === 'pending'
+            ? 'Marked as unapproved.'
+            : `Status set to ${STATUS_LABELS[status]}.`,
       status === 'approved' ? 'success' : 'neutral'
     );
   };
@@ -399,8 +461,127 @@ export function CadenceApp() {
     pushToast(`Removed ${visual.type}.`, 'neutral');
   };
 
+  const cancelReorderMode = useCallback(() => {
+    draggedIdRef.current = null;
+    setReordering(false);
+    setDraftOrderIds([]);
+    setDraggedId(null);
+    setDragOverId(null);
+  }, []);
+
+  const enterReorderMode = () => {
+    if (!isOwner || allPostVisuals.length < 2) return;
+    draggedIdRef.current = null;
+    setStatusFilter('all');
+    setSearchQuery('');
+    setDraftOrderIds(allPostVisuals.map((v) => v.id));
+    setDraggedId(null);
+    setDragOverId(null);
+    setReordering(true);
+  };
+
+  const buildCompleteOrderIds = useCallback(
+    (prev: string[]) => {
+      const validIds = new Set(allPostVisuals.map((v) => v.id));
+      const result: string[] = [];
+      const seen = new Set<string>();
+      for (const id of prev) {
+        if (validIds.has(id) && !seen.has(id)) {
+          result.push(id);
+          seen.add(id);
+        }
+      }
+      for (const v of allPostVisuals) {
+        if (!seen.has(v.id)) {
+          result.push(v.id);
+        }
+      }
+      return result;
+    },
+    [allPostVisuals]
+  );
+
+  const moveDraftPost = (fromIndex: number, toIndex: number) => {
+    if (fromIndex === toIndex || fromIndex < 0 || toIndex < 0) return;
+    setDraftOrderIds((prev) => {
+      const next = buildCompleteOrderIds(prev);
+      if (fromIndex >= next.length || toIndex >= next.length) return next;
+      const [moved] = next.splice(fromIndex, 1);
+      next.splice(toIndex, 0, moved);
+      return next;
+    });
+  };
+
+  const handleDropPost = (targetId: string, transferredId?: string) => {
+    const sourceId = transferredId || draggedIdRef.current || draggedId;
+    draggedIdRef.current = null;
+    setDraggedId(null);
+    setDragOverId(null);
+    if (!sourceId || sourceId === targetId) return;
+    setDraftOrderIds((prev) => {
+      const next = buildCompleteOrderIds(prev);
+      const fromIndex = next.indexOf(sourceId);
+      const toIndex = next.indexOf(targetId);
+      if (fromIndex === -1 || toIndex === -1 || fromIndex === toIndex) return next;
+      const [moved] = next.splice(fromIndex, 1);
+      next.splice(toIndex, 0, moved);
+      return next;
+    });
+  };
+
+  const handleSaveGridOrder = async () => {
+    if (!activeBrand || !isOwner || savingOrder) return;
+    if (!hasOrderChanges) {
+      cancelReorderMode();
+      return;
+    }
+    const orderedIds = displayedGridPosts.map((v) => v.id);
+    setSavingOrder(true);
+    try {
+      const nextOrders = await savePostsGridOrder(activeBrand.id, orderedIds, visuals);
+      setVisuals((prev) =>
+        sortVisuals(
+          prev.map((v) =>
+            nextOrders.has(v.id) ? { ...v, gridOrder: nextOrders.get(v.id) } : v
+          )
+        )
+      );
+      cancelReorderMode();
+      pushToast('Grid order saved.', 'success');
+    } catch (err) {
+      pushToast(err instanceof Error ? err.message : 'Could not save grid order.', 'error');
+    } finally {
+      setSavingOrder(false);
+    }
+  };
+
+  const handleResetGridOrder = async () => {
+    if (!activeBrand || !isOwner || savingOrder) return;
+    setSavingOrder(true);
+    try {
+      await resetPostsGridOrder(activeBrand.id, visuals);
+      setVisuals((prev) =>
+        sortVisuals(
+          prev.map((v) => {
+            if (v.type !== 'post' || typeof v.gridOrder !== 'number') return v;
+            const copy = { ...v };
+            delete copy.gridOrder;
+            return copy;
+          })
+        )
+      );
+      cancelReorderMode();
+      pushToast('Reset to date order.', 'neutral');
+    } catch (err) {
+      pushToast(err instanceof Error ? err.message : 'Could not reset grid order.', 'error');
+    } finally {
+      setSavingOrder(false);
+    }
+  };
+
   const openUpload = (type: VisualType = 'post', date?: string) => {
     if (!isOwner) return;
+    if (reordering) cancelReorderMode();
     setUploadDefaultType(type);
     setUploadDefaultDate(date);
     setUploadOpen(true);
@@ -425,13 +606,15 @@ export function CadenceApp() {
       setVisualsLoading(true);
       setSelectedVisualId(null);
       setStoryViewerIndex(null);
+      cancelReorderMode();
     },
-    [activeBrandId]
+    [activeBrandId, cancelReorderMode]
   );
 
   const handleSignOut = async () => {
     setUploadOpen(false);
     setBrandModalOpen(false);
+    cancelReorderMode();
     await signOutUser();
   };
 
@@ -910,7 +1093,10 @@ export function CadenceApp() {
                         <button
                           key={tab.id}
                           type="button"
-                          onClick={() => setViewMode(tab.id)}
+                          onClick={() => {
+                            if (tab.id !== 'grid' && reordering) cancelReorderMode();
+                            setViewMode(tab.id);
+                          }}
                           className={`relative inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-medium transition-colors whitespace-nowrap ${
                             active ? '' : 'text-zinc-400 hover:text-zinc-100'
                           }`}
@@ -968,36 +1154,42 @@ export function CadenceApp() {
                       })}
                     </div>
 
-                    {viewMode === 'grid' && (
-                      <div className="hidden items-center gap-0.5 rounded-md border border-zinc-800/80 bg-[#121216] p-0.5 sm:flex">
-                        {(['3:4', '1:1'] as const).map((ratio) => (
-                          <button
-                            key={ratio}
-                            type="button"
-                            onClick={() => setGridRatio(ratio)}
-                            className={`rounded px-2 py-1 font-mono-tabular text-[11px] font-medium transition-colors ${
-                              gridRatio === ratio
-                                ? 'bg-zinc-800 text-zinc-100'
-                                : 'text-zinc-500 hover:text-zinc-300'
-                            }`}
-                          >
-                            {ratio}
-                          </button>
-                        ))}
-                      </div>
-                    )}
-
                     <div className="relative flex-1 sm:w-48 sm:flex-none">
                       <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-zinc-500" />
                       <input
                         type="search"
                         value={searchQuery}
                         onChange={(e) => setSearchQuery(e.target.value)}
+                        disabled={reordering}
                         placeholder="Search captions…"
                         aria-label="Search visuals"
-                        className="h-8 w-full rounded-lg border border-zinc-800/80 bg-[#121216] pl-8 pr-3 text-xs text-zinc-100 placeholder:text-zinc-500 focus:border-zinc-600 focus:outline-none"
+                        className="h-8 w-full rounded-lg border border-zinc-800/80 bg-[#121216] pl-8 pr-3 text-xs text-zinc-100 placeholder:text-zinc-500 focus:border-zinc-600 focus:outline-none disabled:opacity-50"
                       />
                     </div>
+
+                    {isOwner && viewMode === 'grid' && allPostVisuals.length > 1 && (
+                      <button
+                        type="button"
+                        onClick={reordering ? cancelReorderMode : enterReorderMode}
+                        disabled={savingOrder}
+                        className={`inline-flex h-8 items-center gap-1.5 rounded-lg border px-2.5 text-xs font-medium transition-colors whitespace-nowrap shrink-0 disabled:opacity-50 ${
+                          reordering
+                            ? 'text-zinc-50'
+                            : 'border-zinc-800/80 bg-[#121216] text-zinc-300 hover:border-zinc-700 hover:bg-zinc-900 hover:text-zinc-100'
+                        }`}
+                        style={
+                          reordering
+                            ? {
+                                backgroundColor: hexWithAlpha(themeHex, 0.18),
+                                borderColor: hexWithAlpha(themeHex, 0.45),
+                              }
+                            : undefined
+                        }
+                      >
+                        <ArrowUpDown className="h-3.5 w-3.5" />
+                        <span>{reordering ? 'Done' : 'Reorder'}</span>
+                      </button>
+                    )}
                   </div>
                 </section>
 
@@ -1007,7 +1199,7 @@ export function CadenceApp() {
                     {Array.from({ length: 6 }).map((_, i) => (
                       <div
                         key={i}
-                        className={`${gridRatio === '1:1' ? 'aspect-square' : 'aspect-[3/4]'} animate-pulse rounded bg-zinc-900`}
+                        className="aspect-[3/4] animate-pulse rounded bg-zinc-900"
                       />
                     ))}
                   </div>
@@ -1167,7 +1359,7 @@ export function CadenceApp() {
                           {/* Image / Carousel */}
                           {(() => {
                             const postSlides = getVisualSlides(post);
-                            const frameClass = post.aspectRatio === '1:1' ? 'aspect-square' : 'aspect-[3/4]';
+                            const frameClass = 'aspect-[3/4]';
                             if (postSlides.length > 1) {
                               return (
                                 <CarouselFrame
@@ -1215,7 +1407,7 @@ export function CadenceApp() {
                             {post.reviewNote && (
                               <div className="rounded-lg border border-zinc-800 bg-[#0A0A0D] px-3 py-2 text-xs text-zinc-300">
                                 <span className="font-medium text-zinc-500">
-                                  Note ({post.reviewedBy || 'Reviewer'}):{' '}
+                                  Comment ({post.reviewedBy || 'Reviewer'}):{' '}
                                 </span>
                                 {post.reviewNote}
                               </div>
@@ -1265,7 +1457,7 @@ export function CadenceApp() {
                   )
                 ) : (
                   /* Default: Authentic 3-column Instagram Profile Grid */
-                  postVisuals.length === 0 ? (
+                  displayedGridPosts.length === 0 ? (
                     <div className="rounded-xl border border-dashed border-zinc-800 bg-[#0E0E12] px-6 py-20 text-center">
                       <p className="font-display text-sm font-semibold text-zinc-200">
                         {visuals.length === 0
@@ -1302,127 +1494,313 @@ export function CadenceApp() {
                       )}
                     </div>
                   ) : (
-                    <div className="grid grid-cols-3 gap-0.5 sm:gap-1.5">
-                      {postVisuals.map((post) => {
-                        const slideCount = getVisualSlides(post).length;
-                        const isCarousel = slideCount > 1;
-                        return (
-                        <motion.div
-                          layout
-                          key={post.id}
-                          initial={{ opacity: 0 }}
-                          animate={{ opacity: 1 }}
-                          transition={{ duration: 0.22 }}
-                          className={`group relative overflow-hidden bg-zinc-950 ${
-                            gridRatio === '1:1' ? 'aspect-square' : 'aspect-[3/4]'
-                          }`}
-                        >
-                          <button
-                            type="button"
-                            onClick={() => setSelectedVisualId(post.id)}
-                            className="block h-full w-full text-left focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-zinc-100"
-                            aria-label={`Inspect ${isCarousel ? `carousel (${slideCount} slides)` : 'post'}${post.postingDate ? ` scheduled ${post.postingDate}` : ''}`}
-                          >
-                            <MediaImage
-                              brandId={activeBrand.id}
-                              mediaSource={post.mediaSource}
-                              mediaId={post.mediaId}
-                              mediaUrl={post.mediaUrl}
-                              alt={post.caption || activeBrand.name}
-                              className="h-full w-full object-cover transition-transform duration-500 ease-out group-hover:scale-[1.03]"
-                            />
-
-                            {isCarousel && (
-                              <span
-                                className="pointer-events-none absolute right-2 top-2 inline-flex h-6 w-6 items-center justify-center rounded-full bg-black/55 text-white backdrop-blur-sm transition-opacity duration-200 group-hover:opacity-0"
-                                aria-hidden="true"
+                    <div className="space-y-3">
+                      {reordering && (
+                        <div className="flex flex-col gap-2.5 rounded-xl border border-zinc-800 bg-[#101014] px-3.5 py-2.5 sm:flex-row sm:items-center sm:justify-between">
+                          <div className="flex items-center gap-2 text-xs text-zinc-300">
+                            <GripVertical className="h-4 w-4 shrink-0 text-zinc-500" />
+                            <span>Drag posts or use arrows to reorder your grid.</span>
+                          </div>
+                          <div className="flex flex-wrap items-center gap-2 shrink-0">
+                            {hasCustomGridOrder && (
+                              <button
+                                type="button"
+                                onClick={handleResetGridOrder}
+                                disabled={savingOrder}
+                                className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-zinc-800 px-2.5 text-xs font-medium text-zinc-400 transition-colors hover:border-zinc-700 hover:bg-zinc-900 hover:text-zinc-100 disabled:opacity-50 whitespace-nowrap"
                               >
-                                <Layers className="h-3.5 w-3.5" />
-                              </span>
+                                <RotateCcw className="h-3.5 w-3.5" />
+                                Reset order
+                              </button>
                             )}
+                            <button
+                              type="button"
+                              onClick={cancelReorderMode}
+                              disabled={savingOrder}
+                              className="inline-flex h-8 items-center rounded-lg border border-zinc-800 px-3 text-xs font-medium text-zinc-300 transition-colors hover:border-zinc-700 hover:bg-zinc-900 disabled:opacity-50 whitespace-nowrap"
+                            >
+                              Cancel
+                            </button>
+                            <button
+                              type="button"
+                              onClick={handleSaveGridOrder}
+                              disabled={savingOrder || !hasOrderChanges}
+                              style={{ backgroundColor: themeHex, color: themeInk }}
+                              className="inline-flex h-8 items-center gap-1.5 rounded-lg px-3.5 text-xs font-medium transition-opacity hover:opacity-90 disabled:opacity-45 whitespace-nowrap"
+                            >
+                              <Check className="h-3.5 w-3.5" />
+                              {savingOrder ? 'Saving…' : 'Save order'}
+                            </button>
+                          </div>
+                        </div>
+                      )}
 
-                            {/* Resting subtle bottom scrim with date & approval state */}
-                            <div className="pointer-events-none absolute inset-x-0 bottom-0 flex items-center justify-between gap-1 bg-gradient-to-t from-black/80 via-black/35 to-transparent px-2 pb-1.5 pt-6 text-[10px] transition-opacity duration-200 group-hover:opacity-0 sm:gap-2 sm:px-3 sm:pb-2.5 sm:pt-10 sm:text-[11px]">
-                              <span className="truncate font-mono-tabular text-zinc-200">
-                                {post.postingDate ? formatDisplayDate(post.postingDate) : 'Unscheduled'}
-                              </span>
-                              <span
-                                className={`inline-flex shrink-0 items-center gap-1 font-medium ${STATUS_TEXT_CLASSES[post.status]}`}
-                              >
-                                <StatusIcon status={post.status} className="h-3 w-3" />
-                                <span className="hidden sm:inline">
-                                  {STATUS_LABELS[post.status]}
-                                </span>
-                              </span>
-                            </div>
-                          </button>
+                      <div className="grid grid-cols-3 gap-0.5 sm:gap-1.5">
+                        {displayedGridPosts.map((post, idx) => {
+                          const slideCount = getVisualSlides(post).length;
+                          const isCarousel = slideCount > 1;
+                          const isDragging = reordering && draggedId === post.id;
+                          const isDropTarget =
+                            reordering && dragOverId === post.id && draggedId !== post.id;
 
-                          {/* Hover Quick Review Scrim */}
-                          <div className="pointer-events-none absolute inset-0 flex flex-col justify-between bg-black/65 p-2 opacity-0 transition-opacity duration-200 group-hover:opacity-100 group-focus-within:opacity-100 sm:p-3.5">
-                            <div className="flex items-start justify-between gap-1.5 sm:gap-2">
-                              <span className="truncate font-mono-tabular text-[10px] text-zinc-200 sm:text-[11px]">
-                                {formatScheduleLabel(post.postingDate, post.postingTime)}
-                              </span>
-                              <span
-                                className={`inline-flex shrink-0 items-center gap-1 text-[10px] font-medium sm:text-[11px] ${STATUS_TEXT_CLASSES[post.status]}`}
-                              >
-                                <StatusIcon status={post.status} className="h-3 w-3" />
-                                <span className="hidden sm:inline">{STATUS_LABELS[post.status]}</span>
-                              </span>
-                            </div>
+                          return (
+                            <div
+                              key={post.id}
+                              draggable={reordering && !savingOrder}
+                              onDragStart={
+                                reordering
+                                  ? (e) => {
+                                      e.dataTransfer.effectAllowed = 'move';
+                                      e.dataTransfer.setData('text/plain', post.id);
+                                      draggedIdRef.current = post.id;
+                                      const id = post.id;
+                                      requestAnimationFrame(() => {
+                                        if (draggedIdRef.current === id) {
+                                          setDraggedId(id);
+                                        }
+                                      });
+                                    }
+                                  : undefined
+                              }
+                              onDragEnter={
+                                reordering
+                                  ? (e) => {
+                                      e.preventDefault();
+                                      if (draggedIdRef.current !== post.id && dragOverId !== post.id) {
+                                        setDragOverId(post.id);
+                                      }
+                                    }
+                                  : undefined
+                              }
+                              onDragOver={
+                                reordering
+                                  ? (e) => {
+                                      e.preventDefault();
+                                      e.dataTransfer.dropEffect = 'move';
+                                      if (draggedIdRef.current !== post.id && dragOverId !== post.id) {
+                                        setDragOverId(post.id);
+                                      }
+                                    }
+                                  : undefined
+                              }
+                              onDragLeave={
+                                reordering
+                                  ? (e) => {
+                                      if (
+                                        !e.currentTarget.contains(e.relatedTarget as Node | null) &&
+                                        dragOverId === post.id
+                                      ) {
+                                        setDragOverId(null);
+                                      }
+                                    }
+                                  : undefined
+                              }
+                              onDrop={
+                                reordering
+                                  ? (e) => {
+                                      e.preventDefault();
+                                      const transferred = e.dataTransfer.getData('text/plain');
+                                      handleDropPost(post.id, transferred);
+                                    }
+                                  : undefined
+                              }
+                              onDragEnd={
+                                reordering
+                                  ? () => {
+                                      draggedIdRef.current = null;
+                                      setDraggedId(null);
+                                      setDragOverId(null);
+                                    }
+                                  : undefined
+                              }
+                              className={`group relative aspect-[3/4] overflow-hidden bg-zinc-950 ${
+                                reordering
+                                  ? savingOrder
+                                    ? 'select-none cursor-wait'
+                                    : 'select-none cursor-grab active:cursor-grabbing'
+                                  : ''
+                              }`}
+                            >
+                              {/* Stable MediaImage keeps every post visible across mode changes and swaps */}
+                              <MediaImage
+                                brandId={activeBrand.id}
+                                mediaSource={post.mediaSource}
+                                mediaId={post.mediaId}
+                                mediaUrl={post.mediaUrl}
+                                alt={post.caption || activeBrand.name}
+                                draggable={false}
+                                className={`pointer-events-none absolute inset-0 h-full w-full object-cover ${
+                                  reordering
+                                    ? ''
+                                    : 'transition-transform duration-500 ease-out group-hover:scale-[1.03]'
+                                }`}
+                              />
 
-                            <div className="space-y-1.5 sm:space-y-2.5">
-                              {isCarousel && (
-                                <p className="inline-flex items-center gap-1 font-mono-tabular text-[10px] text-zinc-300">
-                                  <Layers className="h-3 w-3" />
-                                  {slideCount} slides
-                                </p>
-                              )}
-                              <p
-                                onClick={() => setSelectedVisualId(post.id)}
-                                className="pointer-events-auto line-clamp-2 cursor-pointer text-[11px] leading-relaxed text-zinc-100 sm:line-clamp-3 sm:text-xs"
-                              >
-                                {post.caption || 'Click to open details.'}
-                              </p>
-                              <div className="pointer-events-auto flex items-center gap-1 sm:gap-1.5">
-                                <button
-                                  type="button"
-                                  onClick={(e) => {
-                                    e.stopPropagation();
-                                    handleUpdateApproval(
-                                      post.id,
-                                      post.status === 'approved' ? 'pending' : 'approved'
-                                    );
-                                  }}
-                                  className={`inline-flex flex-1 items-center justify-center gap-1 rounded-md px-1.5 py-1 text-[10px] font-medium transition-colors whitespace-nowrap sm:px-2.5 sm:py-1.5 sm:text-[11px] ${
-                                    post.status === 'approved'
-                                      ? 'bg-emerald-500 text-zinc-950'
-                                      : 'bg-zinc-100 text-zinc-950 hover:bg-white'
-                                  }`}
-                                >
-                                  <CheckCircle2 className="h-3 w-3 shrink-0" />
-                                  {post.status === 'approved' ? 'Approved' : 'Approve'}
-                                </button>
-                                {isOwner && (
+                              {reordering ? (
+                                <>
+                                  <div
+                                    className={`pointer-events-none absolute inset-0 ${
+                                      isDragging
+                                        ? 'bg-black/55'
+                                        : isDropTarget
+                                          ? 'bg-black/20'
+                                          : 'bg-black/25'
+                                    }`}
+                                    style={
+                                      isDropTarget
+                                        ? {
+                                            boxShadow: `inset 0 0 0 3px ${themeHex}`,
+                                          }
+                                        : undefined
+                                    }
+                                  />
+
+                                  <div className="pointer-events-none absolute inset-x-0 top-0 flex items-center justify-between p-1.5 sm:p-2.5">
+                                    <span
+                                      className="inline-flex h-6 min-w-6 items-center justify-center rounded-md px-1.5 font-mono-tabular text-[11px] font-semibold shadow-sm"
+                                      style={{ backgroundColor: themeHex, color: themeInk }}
+                                    >
+                                      {idx + 1}
+                                    </span>
+                                    <span className="inline-flex h-6 w-6 items-center justify-center rounded-md bg-black/60 text-zinc-100 backdrop-blur-sm">
+                                      <GripVertical className="h-3.5 w-3.5" />
+                                    </span>
+                                  </div>
+
+                                  <div className="absolute inset-x-0 bottom-0 flex items-center justify-between gap-1 bg-gradient-to-t from-black/85 via-black/45 to-transparent p-1.5 pt-8 sm:p-2.5">
+                                    <button
+                                      type="button"
+                                      draggable={false}
+                                      onClick={(e) => {
+                                        e.stopPropagation();
+                                        moveDraftPost(idx, idx - 1);
+                                      }}
+                                      disabled={savingOrder || idx === 0}
+                                      aria-label={`Move post ${idx + 1} earlier`}
+                                      className="inline-flex h-7 w-7 items-center justify-center rounded-md bg-black/75 text-zinc-100 backdrop-blur-sm transition-colors hover:bg-zinc-800 disabled:opacity-30 sm:h-8 sm:w-8"
+                                    >
+                                      <ChevronLeft className="h-4 w-4" />
+                                    </button>
+                                    <span className="hidden truncate font-mono-tabular text-[10px] text-zinc-200 sm:inline">
+                                      {post.postingDate ? formatDisplayDate(post.postingDate) : 'Unscheduled'}
+                                    </span>
+                                    <button
+                                      type="button"
+                                      draggable={false}
+                                      onClick={(e) => {
+                                        e.stopPropagation();
+                                        moveDraftPost(idx, idx + 1);
+                                      }}
+                                      disabled={savingOrder || idx === displayedGridPosts.length - 1}
+                                      aria-label={`Move post ${idx + 1} later`}
+                                      className="inline-flex h-7 w-7 items-center justify-center rounded-md bg-black/75 text-zinc-100 backdrop-blur-sm transition-colors hover:bg-zinc-800 disabled:opacity-30 sm:h-8 sm:w-8"
+                                    >
+                                      <ChevronRight className="h-4 w-4" />
+                                    </button>
+                                  </div>
+                                </>
+                              ) : (
+                                <>
                                   <button
                                     type="button"
-                                    onClick={(e) => {
-                                      e.stopPropagation();
-                                      handleDeleteVisual(post);
-                                    }}
-                                    className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-md bg-zinc-900/90 text-zinc-300 transition-colors hover:bg-rose-600 hover:text-white sm:h-7 sm:w-7"
-                                    aria-label="Remove visual"
-                                    title="Remove visual"
+                                    onClick={() => setSelectedVisualId(post.id)}
+                                    className="absolute inset-0 block h-full w-full text-left focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-zinc-100"
+                                    aria-label={`Inspect ${isCarousel ? `carousel (${slideCount} slides)` : 'post'}${post.postingDate ? ` scheduled ${post.postingDate}` : ''}`}
                                   >
-                                    <Trash2 className="h-3 w-3 sm:h-3.5 sm:w-3.5" />
+                                    {isCarousel && (
+                                      <span
+                                        className="pointer-events-none absolute right-2 top-2 inline-flex h-6 w-6 items-center justify-center rounded-full bg-black/55 text-white backdrop-blur-sm transition-opacity duration-200 group-hover:opacity-0"
+                                        aria-hidden="true"
+                                      >
+                                        <Layers className="h-3.5 w-3.5" />
+                                      </span>
+                                    )}
+
+                                    {/* Resting subtle bottom scrim with date & approval state */}
+                                    <div className="pointer-events-none absolute inset-x-0 bottom-0 flex items-center justify-between gap-1 bg-gradient-to-t from-black/80 via-black/35 to-transparent px-2 pb-1.5 pt-6 text-[10px] transition-opacity duration-200 group-hover:opacity-0 sm:gap-2 sm:px-3 sm:pb-2.5 sm:pt-10 sm:text-[11px]">
+                                      <span className="truncate font-mono-tabular text-zinc-200">
+                                        {post.postingDate ? formatDisplayDate(post.postingDate) : 'Unscheduled'}
+                                      </span>
+                                      <span
+                                        className={`inline-flex shrink-0 items-center gap-1 font-medium ${STATUS_TEXT_CLASSES[post.status]}`}
+                                      >
+                                        <StatusIcon status={post.status} className="h-3 w-3" />
+                                        <span className="hidden sm:inline">
+                                          {STATUS_LABELS[post.status]}
+                                        </span>
+                                      </span>
+                                    </div>
                                   </button>
-                                )}
-                              </div>
+
+                                  {/* Hover Quick Review Scrim */}
+                                  <div className="pointer-events-none absolute inset-0 flex flex-col justify-between bg-black/65 p-2 opacity-0 transition-opacity duration-200 group-hover:opacity-100 group-focus-within:opacity-100 sm:p-3.5">
+                                    <div className="flex items-start justify-between gap-1.5 sm:gap-2">
+                                      <span className="truncate font-mono-tabular text-[10px] text-zinc-200 sm:text-[11px]">
+                                        {formatScheduleLabel(post.postingDate, post.postingTime)}
+                                      </span>
+                                      <span
+                                        className={`inline-flex shrink-0 items-center gap-1 text-[10px] font-medium sm:text-[11px] ${STATUS_TEXT_CLASSES[post.status]}`}
+                                      >
+                                        <StatusIcon status={post.status} className="h-3 w-3" />
+                                        <span className="hidden sm:inline">{STATUS_LABELS[post.status]}</span>
+                                      </span>
+                                    </div>
+
+                                    <div className="space-y-1.5 sm:space-y-2.5">
+                                      {isCarousel && (
+                                        <p className="inline-flex items-center gap-1 font-mono-tabular text-[10px] text-zinc-300">
+                                          <Layers className="h-3 w-3" />
+                                          {slideCount} slides
+                                        </p>
+                                      )}
+                                      <p
+                                        onClick={() => setSelectedVisualId(post.id)}
+                                        className="pointer-events-auto line-clamp-2 cursor-pointer text-[11px] leading-relaxed text-zinc-100 sm:line-clamp-3 sm:text-xs"
+                                      >
+                                        {post.caption || 'Click to open details.'}
+                                      </p>
+                                      <div className="pointer-events-auto flex items-center gap-1 sm:gap-1.5">
+                                        <button
+                                          type="button"
+                                          onClick={(e) => {
+                                            e.stopPropagation();
+                                            handleUpdateApproval(
+                                              post.id,
+                                              post.status === 'approved' ? 'pending' : 'approved'
+                                            );
+                                          }}
+                                          className={`inline-flex flex-1 items-center justify-center gap-1 rounded-md px-1.5 py-1 text-[10px] font-medium transition-colors whitespace-nowrap sm:px-2.5 sm:py-1.5 sm:text-[11px] ${
+                                            post.status === 'approved'
+                                              ? 'bg-emerald-500 text-zinc-950'
+                                              : 'bg-zinc-100 text-zinc-950 hover:bg-white'
+                                          }`}
+                                        >
+                                          <CheckCircle2 className="h-3 w-3 shrink-0" />
+                                          {post.status === 'approved' ? 'Approved' : 'Approve'}
+                                        </button>
+                                        {isOwner && (
+                                          <button
+                                            type="button"
+                                            onClick={(e) => {
+                                              e.stopPropagation();
+                                              handleDeleteVisual(post);
+                                            }}
+                                            className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-md bg-zinc-900/90 text-zinc-300 transition-colors hover:bg-rose-600 hover:text-white sm:h-7 sm:w-7"
+                                            aria-label="Remove visual"
+                                            title="Remove visual"
+                                          >
+                                            <Trash2 className="h-3 w-3 sm:h-3.5 sm:w-3.5" />
+                                          </button>
+                                        )}
+                                      </div>
+                                    </div>
+                                  </div>
+                                </>
+                              )}
                             </div>
-                          </div>
-                        </motion.div>
-                        );
-                      })}
+                          );
+                        })}
+                      </div>
                     </div>
                   )
                 )}
@@ -1459,6 +1837,7 @@ export function CadenceApp() {
           reviewerLabel={reviewerLabel}
           onClose={() => setSelectedVisualId(null)}
           onSaveOwnerChanges={handleSaveVisualChanges}
+          onSaveCaption={handleSaveCaption}
           onUpdateApproval={handleUpdateApproval}
           onDelete={handleDeleteVisual}
           onOpenStoryViewer={(v) => {

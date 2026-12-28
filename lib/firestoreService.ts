@@ -2,6 +2,7 @@
 
 import {
   collection,
+  deleteField,
   doc,
   getDoc,
   getDocs,
@@ -26,6 +27,7 @@ import {
   MediaSourceType,
   PATTERNS,
   sanitizeHandle,
+  VisualCommentDoc,
   VisualDoc,
   VisualMediaDoc,
   VisualType,
@@ -256,6 +258,15 @@ export async function loadBrandVisuals(brandId: string): Promise<VisualDoc[]> {
 
 export function sortVisuals(items: VisualDoc[]): VisualDoc[] {
   return [...items].sort((a, b) => {
+    const aHasOrder = typeof a.gridOrder === 'number';
+    const bHasOrder = typeof b.gridOrder === 'number';
+    if (aHasOrder && bHasOrder) {
+      if (a.gridOrder! !== b.gridOrder!) return a.gridOrder! - b.gridOrder!;
+    } else if (aHasOrder !== bHasOrder) {
+      // Unordered (newly uploaded) posts appear first at the top-left of the grid
+      return aHasOrder ? 1 : -1;
+    }
+
     const ad = a.postingDate || '9999-99-99';
     const bd = b.postingDate || '9999-99-99';
     const dateCompare = bd.localeCompare(ad);
@@ -266,6 +277,68 @@ export function sortVisuals(items: VisualDoc[]): VisualDoc[] {
     if (timeCompare !== 0) return timeCompare;
     return b.orderIndex - a.orderIndex;
   });
+}
+
+export async function savePostsGridOrder(
+  brandId: string,
+  orderedPostIds: string[],
+  existingVisuals: VisualDoc[]
+): Promise<Map<string, number>> {
+  const byId = new Map(existingVisuals.map((v) => [v.id, v]));
+  const updates: Array<{ id: string; gridOrder: number }> = [];
+  const nextOrders = new Map<string, number>();
+
+  orderedPostIds.forEach((id, idx) => {
+    const safeOrder = Math.max(0, Math.min(LIMITS.ORDER_INDEX_MAX, idx));
+    nextOrders.set(id, safeOrder);
+    const current = byId.get(id);
+    if (current && current.gridOrder !== safeOrder) {
+      updates.push({ id, gridOrder: safeOrder });
+    }
+  });
+
+  if (updates.length === 0) return nextOrders;
+
+  const path = `brands/${brandId}/visuals`;
+  try {
+    for (let i = 0; i < updates.length; i += 400) {
+      const batch = writeBatch(db);
+      updates.slice(i, i + 400).forEach(({ id, gridOrder }) => {
+        batch.update(doc(db, 'brands', brandId, 'visuals', id), {
+          gridOrder,
+          updatedAt: serverTimestamp(),
+        });
+      });
+      await batch.commit();
+    }
+    return nextOrders;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+export async function resetPostsGridOrder(
+  brandId: string,
+  visuals: VisualDoc[]
+): Promise<void> {
+  const toClear = visuals.filter((v) => v.type === 'post' && typeof v.gridOrder === 'number');
+  if (toClear.length === 0) return;
+
+  const path = `brands/${brandId}/visuals`;
+  try {
+    for (let i = 0; i < toClear.length; i += 400) {
+      const batch = writeBatch(db);
+      toClear.slice(i, i + 400).forEach((v) => {
+        batch.update(doc(db, 'brands', brandId, 'visuals', v.id), {
+          gridOrder: deleteField(),
+          updatedAt: serverTimestamp(),
+        });
+      });
+      await batch.commit();
+    }
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
 }
 
 export interface CreateVisualInput {
@@ -502,6 +575,98 @@ export async function updateVisualApproval(
   }
 }
 
+// Stakeholder-safe caption update (touches strictly caption and updatedAt)
+export async function updateVisualCaption(
+  brandId: string,
+  visualId: string,
+  caption: string
+): Promise<string> {
+  const cleanCaption = caption.trim().slice(0, LIMITS.CAPTION_MAX);
+  const path = `brands/${brandId}/visuals/${visualId}`;
+  try {
+    await updateDoc(doc(db, 'brands', brandId, 'visuals', visualId), {
+      caption: cleanCaption,
+      updatedAt: serverTimestamp(),
+    });
+    return cleanCaption;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+export async function loadVisualComments(
+  brandId: string,
+  visualId: string
+): Promise<VisualCommentDoc[]> {
+  const path = `brands/${brandId}/visuals/${visualId}/comments`;
+  try {
+    const q = query(collection(db, path), limit(100));
+    const snap = await getDocs(q);
+    const items = snap.docs.map((d) => ({
+      ...(d.data() as Omit<VisualCommentDoc, 'id'>),
+      id: d.id,
+    }));
+    return items.sort((a, b) => {
+      const at = a.createdAt?.toMillis?.() ?? 0;
+      const bt = b.createdAt?.toMillis?.() ?? 0;
+      return at - bt;
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.LIST, path);
+  }
+}
+
+export async function createVisualComment(
+  brandId: string,
+  visualId: string,
+  author: string,
+  text: string,
+  isAdmin: boolean
+): Promise<VisualCommentDoc> {
+  const cleanAuthor = author.trim().slice(0, LIMITS.REVIEWED_BY_MAX) || (isAdmin ? 'Admin' : 'Stakeholder');
+  const cleanText = text.trim().slice(0, LIMITS.COMMENT_TEXT_MAX);
+  if (!cleanText) {
+    throw new Error('Comment cannot be empty.');
+  }
+  const commentId = generateSafeId('comment');
+  const path = `brands/${brandId}/visuals/${visualId}/comments/${commentId}`;
+  const payload = {
+    brandId,
+    visualId,
+    author: cleanAuthor,
+    text: cleanText,
+    isAdmin,
+    createdAt: serverTimestamp(),
+  };
+  try {
+    await setDoc(doc(db, 'brands', brandId, 'visuals', visualId, 'comments', commentId), payload);
+    return {
+      id: commentId,
+      brandId,
+      visualId,
+      author: cleanAuthor,
+      text: cleanText,
+      isAdmin,
+      createdAt: null,
+    };
+  } catch (error) {
+    handleFirestoreError(error, OperationType.CREATE, path);
+  }
+}
+
+export async function deleteVisualComment(
+  brandId: string,
+  visualId: string,
+  commentId: string
+): Promise<void> {
+  const path = `brands/${brandId}/visuals/${visualId}/comments/${commentId}`;
+  try {
+    await deleteDoc(doc(db, 'brands', brandId, 'visuals', visualId, 'comments', commentId));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, path);
+  }
+}
+
 export async function deleteVisual(
   brandId: string,
   visual: Pick<VisualDoc, 'id' | 'mediaSource' | 'mediaId' | 'mediaIds'>
@@ -524,6 +689,10 @@ export async function deleteVisual(
 
   const path = `brands/${brandId}/visuals/${visual.id}`;
   try {
+    const commentsSnap = await getDocs(
+      query(collection(db, `brands/${brandId}/visuals/${visual.id}/comments`), limit(150))
+    );
+    commentsSnap.docs.forEach((d) => batch.delete(d.ref));
     await batch.commit();
   } catch (error) {
     handleFirestoreError(error, OperationType.DELETE, path);

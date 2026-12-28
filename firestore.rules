@@ -229,6 +229,7 @@ service cloud.firestore {
           'reviewedBy',
           'reviewedAtIso',
           'orderIndex',
+          'gridOrder',
           'createdAt',
           'updatedAt'
         ]) &&
@@ -256,6 +257,7 @@ service cloud.firestore {
         data.orderIndex is int &&
         data.orderIndex >= 0 &&
         data.orderIndex <= 100000 &&
+        (!('gridOrder' in data) || (data.gridOrder is int && data.gridOrder >= 0 && data.gridOrder <= 100000)) &&
         data.createdAt is timestamp &&
         data.updatedAt is timestamp;
     }
@@ -293,6 +295,33 @@ service cloud.firestore {
         data.height is int &&
         data.height >= 1 &&
         data.height <= 4096 &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidComment(data, brandId, visualId) {
+      return data.keys().hasAll([
+          'brandId',
+          'visualId',
+          'author',
+          'text',
+          'isAdmin',
+          'createdAt'
+        ]) &&
+        data.keys().hasOnly([
+          'brandId',
+          'visualId',
+          'author',
+          'text',
+          'isAdmin',
+          'createdAt'
+        ]) &&
+        data.brandId == brandId &&
+        data.visualId == visualId &&
+        isValidId(data.brandId) &&
+        isValidId(data.visualId) &&
+        isValidString(data.author, 1, 120) &&
+        isValidString(data.text, 1, 600) &&
+        data.isAdmin is bool &&
         data.createdAt is timestamp;
     }
 
@@ -379,12 +408,14 @@ service cloud.firestore {
                 'reviewedBy',
                 'reviewedAtIso',
                 'orderIndex',
+                'gridOrder',
                 'updatedAt'
               ])
             ) ||
             (
-              incoming().status in ['pending', 'approved'] &&
+              (incoming().status in ['pending', 'approved'] || incoming().status == existing().status) &&
               incoming().diff(existing()).affectedKeys().hasOnly([
+                'caption',
                 'status',
                 'reviewNote',
                 'reviewedBy',
@@ -397,6 +428,27 @@ service cloud.firestore {
         allow delete: if isOwnerAdmin() &&
           isValidId(brandId) &&
           isValidId(visualId);
+
+        // Subcollection: Comments on a visual
+        match /comments/{commentId} {
+          allow get: if isValidId(brandId) && isValidId(visualId) && isValidId(commentId);
+          allow list: if true;
+
+          allow create: if isValidId(brandId) &&
+            isValidId(visualId) &&
+            isValidId(commentId) &&
+            isValidComment(incoming(), brandId, visualId) &&
+            (incoming().isAdmin == false || isOwnerAdmin()) &&
+            incoming().createdAt == request.time &&
+            exists(/databases/$(database)/documents/brands/$(brandId)/visuals/$(visualId));
+
+          allow update: if false;
+
+          allow delete: if isOwnerAdmin() &&
+            isValidId(brandId) &&
+            isValidId(visualId) &&
+            isValidId(commentId);
+        }
       }
 
       // Subcollection: Immutable Compressed Image Payloads

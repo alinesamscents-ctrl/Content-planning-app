@@ -73,9 +73,7 @@ function UploadVisualBody({
   const [sourceMode, setSourceMode] = useState<'file' | 'url'>('file');
   const [type, setType] = useState<VisualType>(defaultType);
   const [isCarousel, setIsCarousel] = useState(false);
-  const [aspectRatio, setAspectRatio] = useState<AspectRatioType>(
-    defaultType === 'story' ? '9:16' : '3:4'
-  );
+  const aspectRatio: AspectRatioType = type === 'story' ? '9:16' : '3:4';
   const [status, setStatus] = useState<ApprovalStatus>('pending');
   const [hashtags, setHashtags] = useState('');
   const [postingDate, setPostingDate] = useState(defaultDate || getTodayIso());
@@ -95,15 +93,12 @@ function UploadVisualBody({
     if (mode === 'story') {
       setType('story');
       setIsCarousel(false);
-      setAspectRatio('9:16');
     } else if (mode === 'carousel') {
       setType('post');
       setIsCarousel(true);
-      setAspectRatio((prev) => (prev === '9:16' ? '3:4' : prev));
     } else {
       setType('post');
       setIsCarousel(false);
-      setAspectRatio((prev) => (prev === '9:16' ? '3:4' : prev));
     }
     setPreviewIndex(0);
   };
@@ -389,11 +384,7 @@ function UploadVisualBody({
   const previewAspectClass =
     aspectRatio === '9:16'
       ? 'aspect-[9/16] max-h-[380px] mx-auto'
-      : aspectRatio === '1:1'
-        ? 'aspect-square'
-        : aspectRatio === '4:5'
-          ? 'aspect-[4/5]'
-          : 'aspect-[3/4]';
+      : 'aspect-[3/4]';
 
   return (
     <motion.div
@@ -827,28 +818,6 @@ function UploadVisualBody({
                   ))}
                 </div>
               )}
-            </div>
-          )}
-
-          {type === 'post' && (
-            <div className="flex items-center justify-between pt-1 text-xs">
-              <span className="text-zinc-500">Frame ratio</span>
-              <div className="flex items-center gap-1 rounded-md bg-zinc-900 p-0.5">
-                {(['3:4', '1:1'] as AspectRatioType[]).map((ratio) => (
-                  <button
-                    key={ratio}
-                    type="button"
-                    onClick={() => setAspectRatio(ratio)}
-                    className={`rounded px-2.5 py-1 font-mono-tabular text-[11px] font-medium transition-colors ${
-                      aspectRatio === ratio
-                        ? 'bg-zinc-700 text-zinc-100'
-                        : 'text-zinc-500 hover:text-zinc-300'
-                    }`}
-                  >
-                    {ratio}
-                  </button>
-                ))}
-              </div>
             </div>
           )}
         </div>

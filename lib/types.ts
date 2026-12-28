@@ -21,6 +21,7 @@ export const LIMITS = {
   HASHTAGS_MAX: 500,
   MEDIA_URL_MAX: 1000,
   REVIEW_NOTE_MAX: 600,
+  COMMENT_TEXT_MAX: 600,
   REVIEWED_BY_MAX: 120,
   DATA_URL_MAX: 850000,
   ORDER_INDEX_MAX: 100000,
@@ -73,8 +74,19 @@ export interface VisualDoc {
   reviewedBy: string;
   reviewedAtIso: string;
   orderIndex: number;
+  gridOrder?: number;
   createdAt?: Timestamp | null;
   updatedAt?: Timestamp | null;
+}
+
+export interface VisualCommentDoc {
+  id: string;
+  brandId: string;
+  visualId: string;
+  author: string;
+  text: string;
+  isAdmin: boolean;
+  createdAt?: Timestamp | null;
 }
 
 export interface VisualSlide {

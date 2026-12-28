@@ -192,6 +192,10 @@
           "type": "integer",
           "description": "Numeric sort priority used to order tiles cleanly."
         },
+        "gridOrder": {
+          "type": "integer",
+          "description": "Optional explicit manual grid position set by the admin (0 is top-left)."
+        },
         "createdAt": {
           "type": "string",
           "format": "date-time",
@@ -279,6 +283,56 @@
         "height",
         "createdAt"
       ]
+    },
+    "VisualComment": {
+      "title": "VisualComment",
+      "description": "A stakeholder or admin comment posted on a planned Instagram post or story.",
+      "type": "object",
+      "properties": {
+        "brandId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Parent brand document ID."
+        },
+        "visualId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Parent visual document ID."
+        },
+        "author": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120,
+          "description": "Display name of the commenter."
+        },
+        "text": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 600,
+          "description": "Comment body text."
+        },
+        "isAdmin": {
+          "type": "boolean",
+          "description": "True when posted by the verified workspace admin."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the comment was created."
+        }
+      },
+      "required": [
+        "brandId",
+        "visualId",
+        "author",
+        "text",
+        "isAdmin",
+        "createdAt"
+      ]
     }
   },
   "firestore": {
@@ -293,6 +347,12 @@
         "$ref": "#/entities/Visual"
       },
       "description": "Compact metadata for planned posts and stories belonging to a brand."
+    },
+    "/brands/{brandId}/visuals/{visualId}/comments/{commentId}": {
+      "schema": {
+        "$ref": "#/entities/VisualComment"
+      },
+      "description": "Chronological comments on a planned post or story."
     },
     "/brands/{brandId}/media/{mediaId}": {
       "schema": {

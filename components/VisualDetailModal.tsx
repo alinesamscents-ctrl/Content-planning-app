@@ -13,6 +13,10 @@ import {
   Copy,
   Check,
   Maximize2,
+  XCircle,
+  MessageSquare,
+  Send,
+  Loader2,
 } from 'lucide-react';
 import {
   ApprovalStatus,
@@ -23,12 +27,31 @@ import {
   LIMITS,
   STATUS_LONG_LABELS,
   STATUS_TEXT_CLASSES,
+  VisualCommentDoc,
   VisualDoc,
   VisualType,
 } from '@/lib/types';
+import {
+  createVisualComment,
+  deleteVisualComment,
+  loadVisualComments,
+  type UpdateVisualDetailsInput,
+} from '@/lib/firestoreService';
 import { CarouselFrame } from './CarouselFrame';
 import { MediaImage } from './MediaImage';
-import type { UpdateVisualDetailsInput } from '@/lib/firestoreService';
+
+const COMMENTER_NAME_KEY = 'cadence_commenter_name';
+
+function formatCommentTime(comment: VisualCommentDoc): string {
+  const ms = comment.createdAt?.toMillis?.();
+  if (!ms) return 'Just now';
+  return new Date(ms).toLocaleDateString('en-US', {
+    month: 'short',
+    day: 'numeric',
+    hour: 'numeric',
+    minute: '2-digit',
+  });
+}
 
 interface VisualDetailModalProps {
   visual: VisualDoc | null;
@@ -37,10 +60,11 @@ interface VisualDetailModalProps {
   reviewerLabel: string;
   onClose: () => void;
   onSaveOwnerChanges: (visualId: string, patch: UpdateVisualDetailsInput) => Promise<void>;
+  onSaveCaption: (visualId: string, caption: string) => Promise<void>;
   onUpdateApproval: (
     visualId: string,
     status: ApprovalStatus,
-    note: string
+    note?: string
   ) => Promise<void>;
   onDelete: (visual: VisualDoc) => Promise<void>;
   onOpenStoryViewer?: (visual: VisualDoc) => void;
@@ -53,6 +77,7 @@ function VisualDetailBody({
   reviewerLabel,
   onClose,
   onSaveOwnerChanges,
+  onSaveCaption,
   onUpdateApproval,
   onDelete,
   onOpenStoryViewer,
@@ -63,10 +88,11 @@ function VisualDetailBody({
   reviewerLabel: string;
   onClose: () => void;
   onSaveOwnerChanges: (visualId: string, patch: UpdateVisualDetailsInput) => Promise<void>;
+  onSaveCaption: (visualId: string, caption: string) => Promise<void>;
   onUpdateApproval: (
     visualId: string,
     status: ApprovalStatus,
-    note: string
+    note?: string
   ) => Promise<void>;
   onDelete: (visual: VisualDoc) => Promise<void>;
   onOpenStoryViewer?: (visual: VisualDoc) => void;
@@ -77,8 +103,8 @@ function VisualDetailBody({
   const [postingTime, setPostingTime] = useState(visual.postingTime);
   const [type, setType] = useState<VisualType>(visual.type);
   const [aspectRatio, setAspectRatio] = useState<AspectRatioType>(visual.aspectRatio);
-  const [reviewNote, setReviewNote] = useState(visual.reviewNote);
   const [saving, setSaving] = useState(false);
+  const [savingCaption, setSavingCaption] = useState(false);
   const [approving, setApproving] = useState<ApprovalStatus | null>(null);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [deleting, setDeleting] = useState(false);
@@ -86,8 +112,40 @@ function VisualDetailBody({
   const [activeSlideIndex, setActiveSlideIndex] = useState(0);
   const [error, setError] = useState<string | null>(null);
 
+  // Comments state
+  const [comments, setComments] = useState<VisualCommentDoc[]>([]);
+  const [commentsLoading, setCommentsLoading] = useState(true);
+  const [commentText, setCommentText] = useState('');
+  const [commentAuthor, setCommentAuthor] = useState(() => {
+    if (isOwner) return reviewerLabel || 'Admin';
+    if (typeof window !== 'undefined') {
+      return window.localStorage.getItem(COMMENTER_NAME_KEY) || '';
+    }
+    return '';
+  });
+  const [postingComment, setPostingComment] = useState(false);
+  const [deletingCommentId, setDeletingCommentId] = useState<string | null>(null);
+
   const slides = getVisualSlides(visual);
   const isCarousel = slides.length > 1;
+  const captionDirty = caption.trim() !== visual.caption.trim();
+
+  useEffect(() => {
+    let cancelled = false;
+    loadVisualComments(brand.id, visual.id)
+      .then((list) => {
+        if (!cancelled) setComments(list);
+      })
+      .catch(() => {
+        // leave empty on transient load failure
+      })
+      .finally(() => {
+        if (!cancelled) setCommentsLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [brand.id, visual.id]);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -126,7 +184,6 @@ function VisualDetailBody({
         postingTime,
         type,
         aspectRatio,
-        reviewNote,
       });
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to save changes.');
@@ -135,15 +192,75 @@ function VisualDetailBody({
     }
   };
 
+  const handleSaveCaptionOnly = async () => {
+    if (!captionDirty) return;
+    setSavingCaption(true);
+    setError(null);
+    try {
+      await onSaveCaption(visual.id, caption);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to save caption.');
+    } finally {
+      setSavingCaption(false);
+    }
+  };
+
   const handleStatusAction = async (nextStatus: ApprovalStatus) => {
     setApproving(nextStatus);
     setError(null);
     try {
-      await onUpdateApproval(visual.id, nextStatus, reviewNote);
+      await onUpdateApproval(visual.id, nextStatus);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to update approval status.');
     } finally {
       setApproving(null);
+    }
+  };
+
+  const handlePostComment = async (e?: React.FormEvent) => {
+    e?.preventDefault();
+    const trimmed = commentText.trim();
+    if (!trimmed) return;
+    setPostingComment(true);
+    setError(null);
+    const authorLabel = isOwner
+      ? reviewerLabel || 'Admin'
+      : commentAuthor.trim() || reviewerLabel || 'Stakeholder';
+    if (!isOwner && typeof window !== 'undefined' && commentAuthor.trim()) {
+      try {
+        window.localStorage.setItem(COMMENTER_NAME_KEY, commentAuthor.trim());
+      } catch {
+        // ignore storage errors
+      }
+    }
+    try {
+      const created = await createVisualComment(
+        brand.id,
+        visual.id,
+        authorLabel,
+        trimmed,
+        isOwner
+      );
+      setComments((prev) => [...prev, created]);
+      setCommentText('');
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to post comment.');
+    } finally {
+      setPostingComment(false);
+    }
+  };
+
+  const handleRemoveComment = async (commentId: string) => {
+    if (!isOwner) return;
+    setDeletingCommentId(commentId);
+    setError(null);
+    try {
+      await deleteVisualComment(brand.id, visual.id, commentId);
+      setComments((prev) => prev.filter((c) => c.id !== commentId));
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to delete comment.');
+    } finally {
+      setDeletingCommentId(null);
     }
   };
 
@@ -179,7 +296,8 @@ function VisualDetailBody({
       transition={{ duration: 0.2, ease: [0.16, 1, 0.3, 1] }}
       className="relative z-10 grid max-h-[92vh] w-full max-w-5xl grid-cols-1 overflow-x-hidden overflow-y-auto overscroll-contain rounded-xl border border-zinc-800 bg-[#121216] shadow-2xl lg:grid-cols-12"
     >
-      <div className="relative flex items-start justify-center bg-[#070709] p-4 sm:p-6 lg:col-span-6 lg:pt-8">
+      {/* Left column: Post Media -> Caption -> Scheduled Date */}
+      <div className="relative flex flex-col items-center bg-[#070709] p-4 sm:p-6 lg:col-span-6 lg:pt-8">
         <button
           type="button"
           onClick={onClose}
@@ -189,14 +307,12 @@ function VisualDetailBody({
           <X className="h-4 w-4" />
         </button>
 
-        <div className="flex w-full flex-col items-center">
-          <div
-            className={`relative mx-auto w-full ${
-              visual.type === 'story'
-                ? 'max-w-[340px]'
-                : 'max-w-[460px]'
-            }`}
-          >
+        <div
+          className={`mx-auto w-full ${
+            visual.type === 'story' ? 'max-w-[340px]' : 'max-w-[460px]'
+          }`}
+        >
+          <div className="relative w-full">
             {isCarousel ? (
               <CarouselFrame
                 brandId={brand.id}
@@ -235,9 +351,126 @@ function VisualDetailBody({
               </button>
             )}
           </div>
+
+          {/* Caption (editable for both admin and stakeholders) */}
+          <div className="mt-4 space-y-2">
+            <div className="flex items-center justify-between gap-2">
+              <label htmlFor="detail-caption" className="text-xs font-medium text-zinc-300">
+                Caption
+              </label>
+              <div className="flex items-center gap-3">
+                <button
+                  type="button"
+                  onClick={copyCaptionText}
+                  className="inline-flex items-center gap-1 text-[11px] text-zinc-400 transition-colors hover:text-zinc-100"
+                >
+                  {copiedCaption ? <Check className="h-3 w-3 text-emerald-400" /> : <Copy className="h-3 w-3" />}
+                  {copiedCaption ? 'Copied' : 'Copy'}
+                </button>
+                <span className="font-mono-tabular text-[11px] text-zinc-500">
+                  {caption.length}/{LIMITS.CAPTION_MAX}
+                </span>
+              </div>
+            </div>
+            <textarea
+              id="detail-caption"
+              rows={4}
+              maxLength={LIMITS.CAPTION_MAX}
+              value={caption}
+              onChange={(e) => setCaption(e.target.value)}
+              placeholder="Write caption…"
+              className="w-full resize-none rounded-lg border border-zinc-800 bg-[#0D0D11] px-3 py-2.5 text-sm leading-relaxed text-zinc-100 placeholder:text-zinc-600 focus:border-zinc-500 focus:outline-none"
+            />
+            {!isOwner && (
+              <div className="flex items-center justify-between gap-3">
+                {visual.hashtags ? (
+                  <p className="min-w-0 truncate text-xs text-zinc-400">{visual.hashtags}</p>
+                ) : (
+                  <span />
+                )}
+                <button
+                  type="button"
+                  disabled={!captionDirty || savingCaption}
+                  onClick={handleSaveCaptionOnly}
+                  className="shrink-0 rounded-lg bg-zinc-100 px-3 py-1.5 text-xs font-medium text-zinc-950 transition-colors hover:bg-white disabled:cursor-not-allowed disabled:opacity-40 whitespace-nowrap"
+                >
+                  {savingCaption ? 'Saving…' : 'Save caption'}
+                </button>
+              </div>
+            )}
+          </div>
+
+          {/* Scheduled Date & Time directly below the caption */}
+          <div className="mt-4 border-t border-zinc-800/70 pt-3.5">
+            {isOwner ? (
+              <div className="space-y-2">
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                  <div>
+                    <div className="mb-1 flex items-center justify-between gap-2">
+                      <label htmlFor="detail-date" className="text-[11px] font-medium text-zinc-400">
+                        Scheduled Date <span className="font-normal text-zinc-600">(optional)</span>
+                      </label>
+                      {postingDate && (
+                        <button
+                          type="button"
+                          onClick={() => setPostingDate('')}
+                          className="text-[10px] text-zinc-500 hover:text-zinc-200"
+                        >
+                          Clear
+                        </button>
+                      )}
+                    </div>
+                    <input
+                      id="detail-date"
+                      type="date"
+                      value={postingDate}
+                      onChange={(e) => setPostingDate(e.target.value)}
+                      className="h-9 w-full rounded-lg border border-zinc-800 bg-[#0D0D11] px-3 font-mono-tabular text-xs text-zinc-100 focus:border-zinc-500 focus:outline-none"
+                    />
+                  </div>
+                  <div>
+                    <div className="mb-1 flex items-center justify-between gap-2">
+                      <label htmlFor="detail-time" className="text-[11px] font-medium text-zinc-400">
+                        Scheduled Time <span className="font-normal text-zinc-600">(optional)</span>
+                      </label>
+                      {postingTime && (
+                        <button
+                          type="button"
+                          onClick={() => setPostingTime('')}
+                          className="text-[10px] text-zinc-500 hover:text-zinc-200"
+                        >
+                          Clear
+                        </button>
+                      )}
+                    </div>
+                    <input
+                      id="detail-time"
+                      type="time"
+                      value={postingTime}
+                      onChange={(e) => setPostingTime(e.target.value)}
+                      className="h-9 w-full rounded-lg border border-zinc-800 bg-[#0D0D11] px-3 font-mono-tabular text-xs text-zinc-100 focus:border-zinc-500 focus:outline-none"
+                    />
+                  </div>
+                </div>
+                {!postingDate && !postingTime && (
+                  <p className="text-[11px] text-zinc-500">Unscheduled — no publish date or time set.</p>
+                )}
+              </div>
+            ) : (
+              <div className="flex items-center gap-2 text-xs text-zinc-400">
+                <Calendar className="h-3.5 w-3.5 text-zinc-500" />
+                <span className="font-mono-tabular">
+                  {visual.postingDate || visual.postingTime
+                    ? `Scheduled ${formatScheduleLabel(visual.postingDate, visual.postingTime, 'full')}`
+                    : 'Unscheduled'}
+                </span>
+              </div>
+            )}
+          </div>
         </div>
       </div>
 
+      {/* Right column: Header -> Approval -> Comments -> Admin Metadata -> Footer */}
       <div className="flex flex-col border-t border-zinc-800/80 lg:col-span-6 lg:border-l lg:border-t-0">
         <div className="flex items-center justify-between gap-3 border-b border-zinc-800/80 px-6 py-4">
           <div className="flex min-w-0 items-center gap-3">
@@ -291,6 +524,7 @@ function VisualDetailBody({
         </div>
 
         <div className="flex-1 space-y-5 px-6 py-5">
+          {/* Approval Controls */}
           <div className="rounded-lg border border-zinc-800/80 bg-[#0D0D11] p-4">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <span className="text-xs font-medium text-zinc-300">Approval Status</span>
@@ -318,93 +552,162 @@ function VisualDetailBody({
                     ? 'Approved'
                     : 'Approve'}
               </button>
-              <button
-                type="button"
-                disabled={approving !== null}
-                onClick={() => handleStatusAction('pending')}
-                className={`inline-flex items-center justify-center gap-1.5 rounded-lg px-3 py-2 text-xs font-medium transition-colors whitespace-nowrap ${
-                  visual.status === 'pending'
-                    ? 'bg-amber-500/25 text-amber-200 border border-amber-500/40'
-                    : 'border border-zinc-800 bg-zinc-900 text-zinc-300 hover:border-zinc-700'
-                }`}
-              >
-                <Clock className="h-3.5 w-3.5" />
-                {approving === 'pending' ? 'Saving…' : 'Pending'}
-              </button>
-            </div>
-
-            <div className="mt-3">
-              <label htmlFor="review-note" className="mb-1 block text-[11px] text-zinc-400">
-                Review Note (as {reviewerLabel})
-              </label>
-              <textarea
-                id="review-note"
-                rows={2}
-                maxLength={LIMITS.REVIEW_NOTE_MAX}
-                value={reviewNote}
-                onChange={(e) => setReviewNote(e.target.value)}
-                placeholder="Leave brief feedback on copy, timing, or crop…"
-                className="w-full resize-none rounded-lg border border-zinc-800 bg-[#09090B] px-3 py-2 text-xs text-zinc-100 placeholder:text-zinc-600 focus:border-zinc-500 focus:outline-none"
-              />
+              {isOwner ? (
+                <button
+                  type="button"
+                  disabled={approving !== null}
+                  onClick={() => handleStatusAction('pending')}
+                  className={`inline-flex items-center justify-center gap-1.5 rounded-lg px-3 py-2 text-xs font-medium transition-colors whitespace-nowrap ${
+                    visual.status === 'pending'
+                      ? 'bg-amber-500/25 text-amber-200 border border-amber-500/40'
+                      : 'border border-zinc-800 bg-zinc-900 text-zinc-300 hover:border-zinc-700'
+                  }`}
+                >
+                  <Clock className="h-3.5 w-3.5" />
+                  {approving === 'pending' ? 'Saving…' : 'Pending'}
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  disabled={approving !== null}
+                  onClick={() => handleStatusAction('pending')}
+                  className={`inline-flex items-center justify-center gap-1.5 rounded-lg px-3 py-2 text-xs font-medium transition-colors whitespace-nowrap ${
+                    visual.status === 'approved'
+                      ? 'border border-rose-500/35 bg-rose-500/10 text-rose-300 hover:bg-rose-500/20'
+                      : 'border border-zinc-800 bg-zinc-900 text-zinc-300 hover:border-zinc-700 hover:text-zinc-100'
+                  }`}
+                >
+                  <XCircle className="h-3.5 w-3.5" />
+                  {approving === 'pending' ? 'Saving…' : 'Unapprove'}
+                </button>
+              )}
             </div>
           </div>
 
-          {isOwner ? (
-            <div className="space-y-4">
-              <div className="space-y-2">
-                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                  <div>
-                    <div className="mb-1.5 flex items-center justify-between gap-2">
-                      <label htmlFor="detail-date" className="text-xs font-medium text-zinc-300">
-                        Posting Date <span className="font-normal text-zinc-500">(optional)</span>
-                      </label>
-                      {postingDate && (
-                        <button
-                          type="button"
-                          onClick={() => setPostingDate('')}
-                          className="text-[11px] text-zinc-500 hover:text-zinc-200"
-                        >
-                          Clear
-                        </button>
-                      )}
-                    </div>
-                    <input
-                      id="detail-date"
-                      type="date"
-                      value={postingDate}
-                      onChange={(e) => setPostingDate(e.target.value)}
-                      className="h-9 w-full rounded-lg border border-zinc-800 bg-[#0B0B0F] px-3 font-mono-tabular text-xs text-zinc-100 focus:border-zinc-500 focus:outline-none"
-                    />
-                  </div>
-                  <div>
-                    <div className="mb-1.5 flex items-center justify-between gap-2">
-                      <label htmlFor="detail-time" className="text-xs font-medium text-zinc-300">
-                        Posting Time <span className="font-normal text-zinc-500">(optional)</span>
-                      </label>
-                      {postingTime && (
-                        <button
-                          type="button"
-                          onClick={() => setPostingTime('')}
-                          className="text-[11px] text-zinc-500 hover:text-zinc-200"
-                        >
-                          Clear
-                        </button>
-                      )}
-                    </div>
-                    <input
-                      id="detail-time"
-                      type="time"
-                      value={postingTime}
-                      onChange={(e) => setPostingTime(e.target.value)}
-                      className="h-9 w-full rounded-lg border border-zinc-800 bg-[#0B0B0F] px-3 font-mono-tabular text-xs text-zinc-100 focus:border-zinc-500 focus:outline-none"
-                    />
-                  </div>
-                </div>
-                {!postingDate && !postingTime && (
-                  <p className="text-[11px] text-zinc-500">Unscheduled — no publish date or time set.</p>
-                )}
-              </div>
+          {/* Comments Section (replaces Review Note) */}
+          <div className="space-y-3 rounded-lg border border-zinc-800/80 bg-[#0D0D11] p-4">
+            <div className="flex items-center justify-between gap-2">
+              <span className="inline-flex items-center gap-1.5 text-xs font-medium text-zinc-300">
+                <MessageSquare className="h-3.5 w-3.5 text-zinc-500" />
+                Comments
+              </span>
+              <span className="font-mono-tabular text-[11px] text-zinc-500">
+                {comments.length + (visual.reviewNote ? 1 : 0)}
+              </span>
+            </div>
 
+            <div className="max-h-60 space-y-2.5 overflow-y-auto pr-1">
+              {commentsLoading ? (
+                <div className="flex items-center gap-2 py-3 text-xs text-zinc-500">
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                  Loading comments…
+                </div>
+              ) : (
+                <>
+                  {visual.reviewNote && (
+                    <div className="rounded-lg border border-zinc-800/70 bg-[#09090B] px-3 py-2.5">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-[11px] font-medium text-zinc-300">
+                          {visual.reviewedBy || 'Reviewer'}
+                        </span>
+                      </div>
+                      <p className="mt-1 whitespace-pre-wrap text-xs leading-relaxed text-zinc-300">
+                        {visual.reviewNote}
+                      </p>
+                    </div>
+                  )}
+
+                  {comments.map((comment) => (
+                    <div
+                      key={comment.id}
+                      className="group/comment rounded-lg border border-zinc-800/70 bg-[#09090B] px-3 py-2.5"
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <div className="flex min-w-0 items-center gap-1.5">
+                          <span className="truncate text-[11px] font-medium text-zinc-200">
+                            {comment.author}
+                          </span>
+                          {comment.isAdmin && (
+                            <span className="shrink-0 rounded bg-zinc-800 px-1.5 py-0.5 text-[10px] font-medium text-zinc-300">
+                              Admin
+                            </span>
+                          )}
+                          <span className="shrink-0 font-mono-tabular text-[10px] text-zinc-500">
+                            {formatCommentTime(comment)}
+                          </span>
+                        </div>
+                        {isOwner && (
+                          <button
+                            type="button"
+                            disabled={deletingCommentId === comment.id}
+                            onClick={() => handleRemoveComment(comment.id)}
+                            aria-label="Delete comment"
+                            className="shrink-0 rounded p-1 text-zinc-600 opacity-0 transition-opacity hover:bg-zinc-800 hover:text-rose-400 group-hover/comment:opacity-100 focus-visible:opacity-100"
+                          >
+                            <Trash2 className="h-3 w-3" />
+                          </button>
+                        )}
+                      </div>
+                      <p className="mt-1 whitespace-pre-wrap text-xs leading-relaxed text-zinc-300">
+                        {comment.text}
+                      </p>
+                    </div>
+                  ))}
+
+                  {!visual.reviewNote && comments.length === 0 && (
+                    <p className="py-2 text-xs text-zinc-500">No comments yet.</p>
+                  )}
+                </>
+              )}
+            </div>
+
+            <form onSubmit={handlePostComment} className="space-y-2 border-t border-zinc-800/70 pt-3">
+              {!isOwner && (
+                <input
+                  type="text"
+                  maxLength={LIMITS.REVIEWED_BY_MAX}
+                  value={commentAuthor}
+                  onChange={(e) => setCommentAuthor(e.target.value)}
+                  placeholder="Your name (optional)"
+                  aria-label="Your name"
+                  className="h-8 w-full rounded-lg border border-zinc-800 bg-[#09090B] px-3 text-xs text-zinc-100 placeholder:text-zinc-600 focus:border-zinc-500 focus:outline-none"
+                />
+              )}
+              <div className="flex items-end gap-2">
+                <textarea
+                  rows={2}
+                  maxLength={LIMITS.COMMENT_TEXT_MAX}
+                  value={commentText}
+                  onChange={(e) => setCommentText(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' && !e.shiftKey) {
+                      e.preventDefault();
+                      handlePostComment();
+                    }
+                  }}
+                  placeholder="Add a comment…"
+                  aria-label="Add a comment"
+                  className="min-w-0 flex-1 resize-none rounded-lg border border-zinc-800 bg-[#09090B] px-3 py-2 text-xs text-zinc-100 placeholder:text-zinc-600 focus:border-zinc-500 focus:outline-none"
+                />
+                <button
+                  type="submit"
+                  disabled={!commentText.trim() || postingComment}
+                  className="inline-flex h-9 shrink-0 items-center justify-center gap-1.5 rounded-lg bg-zinc-100 px-3 text-xs font-medium text-zinc-950 transition-colors hover:bg-white disabled:cursor-not-allowed disabled:opacity-40 whitespace-nowrap"
+                >
+                  {postingComment ? (
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                  ) : (
+                    <Send className="h-3.5 w-3.5" />
+                  )}
+                  Post
+                </button>
+              </div>
+            </form>
+          </div>
+
+          {/* Admin-only Format & Hashtags */}
+          {isOwner && (
+            <div className="space-y-4">
               <div>
                 <label htmlFor="detail-type" className="mb-1.5 block text-xs font-medium text-zinc-300">
                   Format
@@ -425,35 +728,6 @@ function VisualDetailBody({
               </div>
 
               <div>
-                <div className="mb-1.5 flex items-center justify-between">
-                  <label htmlFor="detail-caption" className="text-xs font-medium text-zinc-300">
-                    Caption
-                  </label>
-                  <div className="flex items-center gap-3">
-                    <button
-                      type="button"
-                      onClick={copyCaptionText}
-                      className="inline-flex items-center gap-1 text-[11px] text-zinc-400 transition-colors hover:text-zinc-100"
-                    >
-                      {copiedCaption ? <Check className="h-3 w-3 text-emerald-400" /> : <Copy className="h-3 w-3" />}
-                      {copiedCaption ? 'Copied' : 'Copy'}
-                    </button>
-                    <span className="font-mono-tabular text-[11px] text-zinc-500">
-                      {caption.length}/{LIMITS.CAPTION_MAX}
-                    </span>
-                  </div>
-                </div>
-                <textarea
-                  id="detail-caption"
-                  rows={5}
-                  maxLength={LIMITS.CAPTION_MAX}
-                  value={caption}
-                  onChange={(e) => setCaption(e.target.value)}
-                  className="w-full resize-none rounded-lg border border-zinc-800 bg-[#0B0B0F] px-3 py-2.5 text-sm leading-relaxed text-zinc-100 placeholder:text-zinc-600 focus:border-zinc-500 focus:outline-none"
-                />
-              </div>
-
-              <div>
                 <label htmlFor="detail-hashtags" className="mb-1.5 block text-xs font-medium text-zinc-300">
                   Hashtags
                 </label>
@@ -465,38 +739,6 @@ function VisualDetailBody({
                   onChange={(e) => setHashtags(e.target.value)}
                   className="h-9 w-full rounded-lg border border-zinc-800 bg-[#0B0B0F] px-3 text-xs text-zinc-100 placeholder:text-zinc-600 focus:border-zinc-500 focus:outline-none"
                 />
-              </div>
-            </div>
-          ) : (
-            <div className="space-y-4">
-              <div className="flex items-center gap-2 text-xs text-zinc-400">
-                <Calendar className="h-3.5 w-3.5 text-zinc-500" />
-                <span className="font-mono-tabular">
-                  {visual.postingDate || visual.postingTime
-                    ? `Scheduled ${formatScheduleLabel(visual.postingDate, visual.postingTime, 'full')}`
-                    : 'Unscheduled'}
-                </span>
-              </div>
-              <div className="space-y-2 rounded-lg border border-zinc-800/70 bg-[#0D0D11] p-4">
-                <div className="flex items-center justify-between">
-                  <span className="text-[11px] font-medium text-zinc-500">Caption</span>
-                  <button
-                    type="button"
-                    onClick={copyCaptionText}
-                    className="inline-flex items-center gap-1 text-[11px] text-zinc-400 hover:text-zinc-100"
-                  >
-                    {copiedCaption ? <Check className="h-3 w-3 text-emerald-400" /> : <Copy className="h-3 w-3" />}
-                    {copiedCaption ? 'Copied' : 'Copy'}
-                  </button>
-                </div>
-                <p className="whitespace-pre-wrap text-sm leading-relaxed text-zinc-200">
-                  {visual.caption || 'No caption set yet.'}
-                </p>
-                {visual.hashtags && (
-                  <p className="pt-1 text-xs leading-relaxed text-zinc-400">
-                    {visual.hashtags}
-                  </p>
-                )}
               </div>
             </div>
           )}
@@ -539,7 +781,7 @@ function VisualDetailBody({
               </button>
             )
           ) : (
-            <span className="text-[11px] text-zinc-500">Approve or leave feedback</span>
+            <span className="text-[11px] text-zinc-500">Edit caption, approve, or comment</span>
           )}
 
           <div className="flex items-center gap-2">
@@ -574,6 +816,7 @@ export function VisualDetailModal({
   reviewerLabel,
   onClose,
   onSaveOwnerChanges,
+  onSaveCaption,
   onUpdateApproval,
   onDelete,
   onOpenStoryViewer,
@@ -603,6 +846,7 @@ export function VisualDetailModal({
             reviewerLabel={reviewerLabel}
             onClose={onClose}
             onSaveOwnerChanges={onSaveOwnerChanges}
+            onSaveCaption={onSaveCaption}
             onUpdateApproval={onUpdateApproval}
             onDelete={onDelete}
             onOpenStoryViewer={onOpenStoryViewer}
